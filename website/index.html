@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>StreamVault — 為原音與穩定而生的 Twitch 自動錄製器</title>
-  <meta name="description" content="StreamVault 是一款專為 Twitch 設計的輕量免安裝錄製與下載工具：自動監看開台、支援無 VOD 即時串流、關機斷點自動續傳、盡力還原消音原音。" />
+  <title>EchoReel — 為原音與穩定而生的 Twitch 自動錄製器</title>
+  <meta name="description" content="EchoReel 是一款專為 Twitch 設計的輕量免安裝錄製與下載工具：自動監看開台、支援無 VOD 即時串流、關機斷點自動續傳、盡力還原消音原音。" />
   <link rel="icon" type="image/x-icon" href="favicon.ico" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -19,8 +19,8 @@
   <header class="nav">
     <div class="container nav-inner">
       <a href="#" class="brand">
-        <img src="favicon.ico" alt="StreamVault" />
-        <span>StreamVault</span>
+        <img src="logo.png" alt="EchoReel" />
+        <span>EchoReel</span>
         <span class="brand-badge">v1.0.0</span>
       </a>
       <nav class="nav-links">
@@ -67,13 +67,16 @@
           <div class="mockup">
             <div class="mockup-bar">
               <div class="window-dots"><span></span><span></span><span></span></div>
-              <span>StreamVault v1.0.0 — Twitch 錄製與下載</span>
+              <span>EchoReel v1.0.0 — Twitch 錄製與下載</span>
               <span>● 監看中 · 15s</span>
             </div>
             <div class="mockup-body">
               <div class="mock-section-title">
                 <span>直播主（可自由拖曳排序）</span>
-                <span class="mock-search">🔍 超負荷 · 全語系即時推測</span>
+                <span class="mock-search">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+                  超負荷 · 全語系即時推測
+                </span>
               </div>
               <div class="mock-table">
                 <div class="mock-row head">
@@ -95,16 +98,16 @@
                 <span style="font-size:0.78rem;color:var(--muted);font-weight:400;">遊戲中自動限速 3 MB/s</span>
               </div>
               <div class="mock-table" style="margin-bottom:0">
-                <div class="mock-row head">
+                <div class="mock-row tasks head">
                   <span>任務名稱</span><span>狀態 / 進度</span><span style="text-align:right">已下載</span><span style="text-align:right">速度</span>
                 </div>
-                <div class="mock-row">
+                <div class="mock-row tasks">
                   <span>2026-12-26 超負荷 - 深夜開台</span>
                   <span class="status-green">● 錄製中 · 已錄 01:24:18</span>
                   <span style="text-align:right">2.84 GB</span>
                   <span style="text-align:right">5.2 MB/s</span>
                 </div>
-                <div class="mock-row">
+                <div class="mock-row tasks">
                   <span>2026-12-25 精選 VOD（斷點自動續傳）</span>
                   <span><span class="mock-progress"><i style="width:76%"></i></span></span>
                   <span style="text-align:right">4.12 GB</span>
@@ -150,27 +153,37 @@
 
         <div class="bento">
           <article class="card wide reveal">
-            <div class="icon-box">⚡</div>
+            <div class="icon-box">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+            </div>
             <h3>重開機自動斷點續傳</h3>
             <p>每個分片下載時都會同步將任務來源、頻道分類與影片資訊原子寫入暫存資料夾。就算意外關機、停電或程式中斷，下次啟動會自動重新取得最新授權網址、保留所有已完成的分片，只補抓缺少的片段並完成封裝。</p>
           </article>
           <article class="card reveal">
-            <div class="icon-box">📡</div>
+            <div class="icon-box">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4.9 19.1C1 15.2 1 8.8 4.9 4.9"/><path d="M7.8 16.2c-2.3-2.3-2.3-6.1 0-8.5"/><circle cx="12" cy="12" r="2"/><path d="M16.2 7.8c2.3 2.3 2.3 6.1 0 8.5"/><path d="M19.1 4.9C23 8.8 23 15.1 19.1 19"/></svg>
+            </div>
             <h3>無 VOD 也能即時錄製</h3>
-            <p>實況主關閉自動存檔？StreamVault 會自動切換成即時串流 HLS 播放清單繼續錄製，並在清單狀態中清楚標示是否為無 VOD 即時串流。</p>
+            <p>實況主關閉自動存檔？EchoReel 會自動切換成即時串流 HLS 播放清單繼續錄製，並在清單狀態中清楚標示是否為無 VOD 即時串流。</p>
           </article>
           <article class="card reveal">
-            <div class="icon-box">🔍</div>
+            <div class="icon-box">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+            </div>
             <h3>全語系即時搜尋推測</h3>
             <p>支援中文、日文、韓文、英文顯示名稱與帳號，打幾個字就能即時跳出頭像、帳號與直播狀態徽章，點一下即加入監看清單。</p>
           </article>
           <article class="card reveal">
-            <div class="icon-box">🎮</div>
+            <div class="icon-box">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="6" x2="10" y1="12" y2="12"/><line x1="8" x2="8" y1="10" y2="14"/><line x1="15" x2="15.01" y1="13" y2="13"/><line x1="18" x2="18.01" y1="11" y2="11"/><rect width="20" height="12" x="2" y="6" rx="2"/></svg>
+            </div>
             <h3>遊戲模式自動降載與限速</h3>
             <p>自動偵測全螢幕遊戲，降低程序 CPU 與磁碟 I/O 優先權，並套用下載上限與暫緩封裝，直到遊戲結束後才全速合併 MP4。</p>
           </article>
           <article class="card reveal">
-            <div class="icon-box">🗂️</div>
+            <div class="icon-box">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m3 16 4 4 4-4"/><path d="M7 20V4"/><path d="M11 4h10"/><path d="M11 8h7"/><path d="M11 12h4"/></svg>
+            </div>
             <h3>自由排序與多選框選操作</h3>
             <p>上方實況主列表支援滑鼠拖曳排序，下方下載任務支援長按框選多筆與上／下調整下載順序，想先抓哪支影片完全自己決定。</p>
           </article>
@@ -195,7 +208,7 @@
             </div>
             <h3 id="mode-title" style="margin:0 0 10px;font-size:1.35rem;">從開台第一秒補抓，並修復消音片段</h3>
             <p id="mode-desc" style="margin:0;color:var(--muted);font-size:0.95rem;">
-              實況主開啟 VOD 自動存檔時，就算你中途才開程式，StreamVault 也會自動回抓整場直播的開頭片段，並在封裝前輸出完整的消音修復報告。
+              實況主開啟 VOD 自動存檔時，就算你中途才開程式，EchoReel 也會自動回抓整場直播的開頭片段，並在封裝前輸出完整的消音修復報告。
             </p>
           </div>
 
@@ -207,7 +220,7 @@
               </div>
             </div>
             <div class="wave-item">
-              <div class="wave-meta"><span>StreamVault 修復後</span><span style="color:var(--green);font-weight:600">成功還原 100% 原音</span></div>
+              <div class="wave-meta"><span>EchoReel 修復後</span><span style="color:var(--green);font-weight:600">成功還原 100% 原音</span></div>
               <div class="wave-bar">
                 <span></span><span></span><span class="ok"></span><span class="ok"></span><span></span><span class="ok"></span><span></span><span></span>
               </div>
@@ -279,7 +292,7 @@
         <p>Windows 10 / 11 免安裝便攜版，解壓縮即可使用。設定檔與暫存目錄完全由你掌控。</p>
         <div class="hero-cta" style="margin-top:0">
           <a href="#" class="btn btn-primary" onclick="alert('即將打包發布！將你的 EXE 上傳後，把這個按鈕連結換成下載網址即可。'); return false;">
-            下載 StreamVault v1.0.0（Windows x64）
+            下載 EchoReel v1.0.0（Windows x64）
           </a>
           <a href="#features" class="btn btn-ghost">檢視版本亮點</a>
         </div>
@@ -290,32 +303,21 @@
   <footer>
     <div class="container footer-inner">
       <div class="brand" style="font-size:1rem">
-        <img src="favicon.ico" alt="StreamVault" style="width:26px;height:26px" />
-        <span>StreamVault</span>
+        <img src="logo.png" alt="EchoReel" style="width:26px;height:26px" />
+        <span>EchoReel</span>
       </div>
-      <div>© 2026 StreamVault · 僅供個人合法備份與觀看使用</div>
+      <div>© 2026 EchoReel · 僅供個人合法備份與觀看使用</div>
     </div>
   </footer>
 
   <script>
-    // Scroll reveal
-    const observer = new IntersectionObserver((entries) => {
-      entries.forEach((entry) => {
-        if (entry.isIntersecting) {
-          entry.target.classList.add('in');
-          observer.unobserve(entry.target);
-        }
-      });
-    }, { threshold: 0.12 });
-    document.querySelectorAll('.reveal').forEach((el) => observer.observe(el));
-
     // Mode toggle demo
     const modes = {
       vod: {
         title: '從開台第一秒補抓，並修復消音片段',
-        desc: '實況主開啟 VOD 自動存檔時，就算你中途才開程式，StreamVault 也會自動回抓整場直播的開頭片段，並在封裝前輸出完整的消音修復報告。',
+        desc: '實況主開啟 VOD 自動存檔時，就算你中途才開程式，EchoReel 也會自動回抓整場直播的開頭片段，並在封裝前輸出完整的消音修復報告。',
         topMeta: ['原始清單（標記消音）', '3 片消音'],
-        botMeta: ['StreamVault 修復後', '成功還原 100% 原音'],
+        botMeta: ['EchoReel 修復後', '成功還原 100% 原音'],
         topBars: ['', '', 'muted', 'muted', '', 'muted', '', ''],
         botBars: ['', '', 'ok', 'ok', '', 'ok', '', '']
       },
@@ -323,7 +325,7 @@
         title: '無 VOD 也能即時開錄，不再錯過直播',
         desc: '遇到關閉存檔的頻道時，會自動改走即時 HLS 串流從偵測到的當下往後錄製，並以 15 秒間隔偵測減少開台銜接延遲。',
         topMeta: ['頻道狀態', '無 VOD 自動存檔'],
-        botMeta: ['StreamVault 即時串流', '從當下持續錄到關台'],
+        botMeta: ['EchoReel 即時串流', '從當下持續錄到關台'],
         topBars: ['muted', 'muted', 'muted', '', '', '', '', ''],
         botBars: ['muted', 'muted', 'muted', 'ok', 'ok', 'ok', 'ok', 'ok']
       }
