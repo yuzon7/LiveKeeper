@@ -43,6 +43,7 @@ def default_save_dir():
 @dataclass
 class Settings:
     save_dir: str = field(default_factory=default_save_dir)
+    temp_dir: str = ""             # 暫存分片位置；空白表示自動挑選空間足夠的 SSD
     workers: int = 16
     limit_mode: str = "game"       # 限速時機: game (玩遊戲時) / manual (一直限速) / off
     limit_mb: float = 3.0          # 所有任務合計的下載上限 (MB/s)
@@ -69,7 +70,7 @@ class Settings:
             except OSError:
                 pass
             return settings
-        for key in ("save_dir", "workers", "limit_mode", "limit_mb", "watching", "by_channel", "theme", "folders", "handled"):
+        for key in ("save_dir", "temp_dir", "workers", "limit_mode", "limit_mb", "watching", "by_channel", "theme", "folders", "handled"):
             setattr(settings, key, raw.get(key, getattr(settings, key)))
         if "limit_mb" not in raw and "game_limit_mb" in raw:        # 沿用舊版設定，舊版以 0 表示不限速
             old = raw["game_limit_mb"]
@@ -223,7 +224,12 @@ class Manager:
 
     def load_leftovers(self, auto_resume=True):
         """把上次沒完成的暫存列成任務。有記錄來源網址時自動在背景續傳，否則由使用者決定合併或刪除。"""
-        roots = [self.temp_root] if self.temp_root else files.temp_roots(self.settings.save_dir)
+        if self.temp_root:
+            roots = [self.temp_root]
+        else:
+            roots = files.temp_roots(self.settings.save_dir)
+            if self.settings.temp_dir:
+                roots = [self.settings.temp_dir] + roots
         for work in files.find_leftovers(roots):
             names = work.segment_files()
             if not names:
@@ -490,7 +496,8 @@ class Manager:
         if not job.work:
             estimate = job.report.bytes if job.report else 0
             needed = estimate * 3 // 2 + 30 * 1024 ** 3 if job.live else estimate
-            root = self.temp_root or files.choose_temp_root(self.settings.save_dir, needed)
+            root = self.temp_root or self.settings.temp_dir or files.choose_temp_root(self.settings.save_dir, needed)
+            self._ensure_dir(root)
             job.work = files.WorkFolder.create(
                 root, job.name, job.folder,
                 source=job.source, video_id=job.video_id, auto=job.auto, live=job.live,

@@ -153,6 +153,7 @@ class App:
         self.quitting = False
         self.root = tk.Tk()
         self.root.title(TITLE)
+        self._apply_icon()
         scale = self.root.winfo_fpixels("1i") / 96
         self.scale = scale
         self.root.geometry(f"{int(1020 * scale)}x{int(720 * scale)}")
@@ -263,11 +264,19 @@ class App:
         footer.pack(side="bottom", fill="x", pady=(6, 0))
         storage = ttk.Frame(main)
         storage.pack(side="bottom", fill="x", pady=(10, 0))
-        ttk.Button(storage, text="儲存位置…", command=self.choose_folder).pack(side="left")
+        save_row = ttk.Frame(storage)
+        save_row.pack(fill="x")
+        ttk.Button(save_row, text="儲存位置…", command=self.choose_folder).pack(side="left")
         self.by_channel = tk.BooleanVar(value=self.settings.by_channel)
-        ttk.Checkbutton(storage, text="依實況主名稱分資料夾", variable=self.by_channel, command=self.toggle_by_channel).pack(side="right")
-        self.folder_label = ttk.Label(storage, text=self.settings.save_dir)
+        ttk.Checkbutton(save_row, text="依實況主名稱分資料夾", variable=self.by_channel, command=self.toggle_by_channel).pack(side="right")
+        self.folder_label = ttk.Label(save_row, text=self.settings.save_dir)
         self.folder_label.pack(side="left", padx=8)
+        temp_row = ttk.Frame(storage)
+        temp_row.pack(fill="x", pady=(4, 0))
+        ttk.Button(temp_row, text="暫存位置…", command=self.choose_temp_folder).pack(side="left")
+        ttk.Button(temp_row, text="自動", command=self.reset_temp_folder).pack(side="right")
+        self.temp_label = ttk.Label(temp_row, text=self.settings.temp_dir or "自動（優先選擇 SSD）", style="Hint.TLabel")
+        self.temp_label.pack(side="left", padx=8)
         ttk.Label(footer, text="外觀").pack(side="left", padx=(0, 6))
         self.theme = tk.StringVar(value=theme.label_for(self.settings.theme))
         box = ttk.Combobox(footer, textvariable=self.theme, values=list(theme.THEMES), state="readonly", width=11)
@@ -816,6 +825,20 @@ class App:
         with self.manager.lock:
             self.manager.jobs = [j for j in self.manager.jobs if j.state != J.DONE]
 
+    def _apply_icon(self):
+        import sys
+        bases = [getattr(sys, "_MEIPASS", None), os.path.dirname(os.path.dirname(os.path.abspath(__file__)))]
+        for base in bases:
+            if not base:
+                continue
+            path = os.path.join(base, "ico", "TwitchVodRecorder.ico")
+            if os.path.isfile(path):
+                try:
+                    self.root.iconbitmap(path)
+                except tk.TclError:
+                    pass
+                return
+
     # ---- 設定 ----
     def choose_folder(self):
         folder = filedialog.askdirectory(parent=self.root, initialdir=self.settings.save_dir, title="選擇儲存位置")
@@ -823,6 +846,20 @@ class App:
             self.settings.save_dir = os.path.normpath(folder)
             self.settings.save()
             self.folder_label.configure(text=self.settings.save_dir)
+
+    def choose_temp_folder(self):
+        initial = self.settings.temp_dir or self.settings.save_dir
+        folder = filedialog.askdirectory(parent=self.root, initialdir=initial, title="選擇錄製暫存位置")
+        if folder:
+            self.settings.temp_dir = os.path.normpath(folder)
+            self.settings.save()
+            self.temp_label.configure(text=self.settings.temp_dir)
+
+    def reset_temp_folder(self):
+        if self.settings.temp_dir:
+            self.settings.temp_dir = ""
+            self.settings.save()
+            self.temp_label.configure(text="自動（優先選擇 SSD）")
 
     def toggle_by_channel(self):
         self.settings.by_channel = self.by_channel.get()
