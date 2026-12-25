@@ -1,0 +1,20 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+
+# Runtime / personal data
+settings.json
+settings.json.bad
+settings.json.tmp
+.running.lock
+error.log
+*.lnk
+
+# Build artifacts
+build/
+dist/
+*.spec
+
+# Legacy backups
+legacy/
