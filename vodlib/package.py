@@ -9,8 +9,6 @@ import tempfile
 from . import system
 from .net import HttpStatusError, NetworkError
 
-LEGACY_FFMPEG = r"C:\Users\yuzon7\Desktop\AutoSubSync-windows-amd64\_internal\resources\ffmpeg-bin"
-
 
 class PackageError(Exception):
     pass
@@ -19,6 +17,8 @@ class PackageError(Exception):
 def find_ffmpeg(directories):
     """依序找指定資料夾，再找系統 PATH。"""
     for directory in directories:
+        if not directory:
+            continue
         path = os.path.join(directory, "ffmpeg.exe")
         if os.path.isfile(path):
             return path

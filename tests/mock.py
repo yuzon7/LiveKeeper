@@ -11,9 +11,10 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from vodlib.package import LEGACY_FFMPEG, find_ffmpeg
+from vodlib.package import find_ffmpeg
 
-FFMPEG = find_ffmpeg([LEGACY_FFMPEG])
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+FFMPEG = find_ffmpeg([os.environ.get("FFMPEG_DIR"), ROOT])
 
 
 class Route:

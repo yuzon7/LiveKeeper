@@ -36,9 +36,13 @@ class Streamer:
     since: str = ""                # 只抓這個時間之後結束的 VOD，避免一勾選就把舊影片全部抓下來
 
 
+def default_save_dir():
+    return os.path.join(os.path.expanduser("~"), "Videos", "TwitchVOD")
+
+
 @dataclass
 class Settings:
-    save_dir: str = r"E:\VOD"
+    save_dir: str = field(default_factory=default_save_dir)
     workers: int = 16
     limit_mode: str = "game"       # 限速時機: game (玩遊戲時) / manual (一直限速) / off
     limit_mb: float = 3.0          # 所有任務合計的下載上限 (MB/s)

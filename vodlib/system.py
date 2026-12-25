@@ -113,6 +113,8 @@ def keep_awake(enabled):
 
 
 def _start_command():
+    if getattr(sys, "frozen", False):
+        return f'"{sys.executable}" --tray'
     folder = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     python = os.path.join(os.path.dirname(sys.executable), "pythonw.exe")
     return f'"{python}" "{os.path.join(folder, "main.py")}" --tray'
