@@ -262,6 +262,7 @@ class AuthDialog(tk.Toplevel):
         self.app.settings.auth_token = ""
         self.app.settings.save()
         self.app.update_auth_label()
+        self.app.manager.on_auth_changed()
         self.destroy()
 
     def save(self):
@@ -290,6 +291,7 @@ class AuthDialog(tk.Toplevel):
                     self.app.settings.auth_token = raw
                     self.app.settings.save()
                     self.app.update_auth_label()
+                    self.app.manager.on_auth_changed()
                     label = name if name.lower() == login else f"{name} ({login})"
                     messagebox.showinfo(TITLE, f"授權成功！\n已登入帳號：{label}", parent=self)
                     self.destroy()
@@ -305,6 +307,7 @@ class App:
     def __init__(self, manager, hidden=False):
         self.manager, self.settings = manager, manager.settings
         self.dialog, self.awake, self.hidden, self.told_hidden = None, False, False, False
+        self._auth_prompted = set()
         self.quitting = False
         self.root = tk.Tk()
         self.root.title(TITLE)
@@ -1123,6 +1126,21 @@ class App:
             waiting = self.waiting_confirm()
             if waiting and not self.dialog:
                 self.dialog = ConfirmDialog(self, waiting[0])
+            if not self.dialog:
+                need_auth = next(
+                    (j for j in list(self.manager.jobs)
+                     if not j.auto and j.state == J.ERROR and j.auth_needed and j.id not in self._auth_prompted),
+                    None,
+                )
+                if need_auth:
+                    self._auth_prompted.add(need_auth.id)
+                    if messagebox.askyesno(
+                        TITLE,
+                        f"「{need_auth.name or need_auth.source}」為訂閱者限定 VOD 或目前無觀看權限。\n\n"
+                        "若您已訂閱此頻道，是否立即開啟「帳號授權…」設定您的 Twitch auth-token？",
+                        parent=self.root,
+                    ):
+                        self.open_auth_dialog()
         self.root.after(1000 if self.hidden else 400, self.tick)
 
     def deliver_events(self):

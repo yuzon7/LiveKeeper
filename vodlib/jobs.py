@@ -10,7 +10,7 @@ from datetime import datetime, timezone
 from . import files, package, playlist as pl, system
 from .engine import Downloader, LiveFeed, Stats
 from .net import Client, HttpStatusError, NetworkError
-from .twitch import Twitch, TwitchError, VideoInfo, identify
+from .twitch import RestrictedVodError, Twitch, TwitchError, VideoInfo, identify
 
 KNOWN_ERRORS = (NetworkError, HttpStatusError, pl.PlaylistError, TwitchError, package.PackageError, OSError)
 UNSORTED = "未分類"                # 查不到實況主的影片放這裡
@@ -134,6 +134,8 @@ class Job:
         self.thread = None
         self.leftover = False                  # 上次執行留下的暫存，只能合併或刪除
         self.need_reanalyze = False            # 續傳時需先重新取得清單，再接續已下載的分片
+        self.notice = ""                       # 開始錄製後持續顯示的提醒 (例: 訂閱限定 VOD 已改錄即時串流)
+        self.auth_needed = False               # 手動任務因訂閱限定失敗，供介面提示是否開啟帳號授權
         self.stop = threading.Event()
 
     @property
@@ -165,6 +167,7 @@ class Manager:
         self._download_active = None            # 目前占用下載名額的非直播任務 (None 表示空閒)
         self._package_slot = threading.Semaphore(1)     # 同時封裝多支只會讓硬碟更慢
         self._retry_after = {}
+        self.restricted_channels = set()                # VOD 為訂閱者限定而改錄即時串流的頻道
 
     def current_limit(self):
         """目前的下載上限 (每秒位元組)，0 表示不限速。"""
@@ -351,9 +354,14 @@ class Manager:
 
     def _analyze(self, job, client):
         """取得清單、標題與修復報告。回傳 False 代表使用者取消。"""
+        job.notice, job.auth_needed = "", False
         kind, value = identify(job.source) or (None, None)
         if kind == "video":
-            url, info = self.twitch.video(value)
+            try:
+                url, info = self.twitch.video(value)
+            except RestrictedVodError:
+                job.auth_needed = True
+                raise
             job.video_id = value
         elif kind == "channel":
             url, info = self.twitch.live(value)
@@ -361,15 +369,24 @@ class Manager:
             url, info = value, None
         else:
             raise TwitchError("無法辨識的網址。可用: .m3u8 網址、twitch.tv/videos/編號、twitch.tv/頻道")
+        fell_back = kind == "channel" and bool(getattr(info, "sub_only_vod", False))
         try:
             playlist = pl.fetch(client, url)
         except HttpStatusError as error:
             # VOD 清單 403 (例如訂閱者限定 VOD) 且為直播頻道時，退回公開即時串流
             if kind == "channel" and error.status == 403:
+                fell_back = True
                 url, info = self.twitch.stream(value)
                 playlist = pl.fetch(client, url)
             else:
                 raise
+        if kind == "channel":
+            if fell_back:
+                self.restricted_channels.add(value)
+                self.status[value] = "● 直播中 (訂閱限定 VOD，改即時串流)"
+                job.notice = "此台 VOD 為訂閱者限定，已自動改錄公開即時串流（可點下方「帳號授權…」設定訂閱帳號以回抓開台前片段）"
+            else:
+                self.restricted_channels.discard(value)
         info = info or self.twitch.describe(playlist.url) or VideoInfo()
         pl.inherit_query_if_needed(client, playlist)
         job.playlist, job.live = playlist, not playlist.ended
@@ -512,7 +529,7 @@ class Manager:
                 source=job.source, video_id=job.video_id, auto=job.auto, live=job.live,
             )
         job.init_files = package.save_init_files(client, job.segments, job.work.path, job.init_files)
-        job.state, job.message = RUNNING, ""
+        job.state, job.message = RUNNING, job.notice
         # 停掉錄製再繼續時需要重新追蹤清單，所以每次都建立新的 feed
         feed = LiveFeed(client, job.playlist, interval=30 if job.auto else 10) if job.live else None
         background = job.auto or job.live
@@ -596,6 +613,12 @@ class Manager:
     def poll_soon(self):
         self._poll_now.set()
 
+    def on_auth_changed(self):
+        """更新或清除 auth-token 後，重置訂閱限定狀態並立即重查。"""
+        self.restricted_channels.clear()
+        self._retry_after.clear()
+        self.poll_soon()
+
     def forget_live(self, login):
         """清除指定實況主的即時串流已處理紀錄與重試冷卻。"""
         login = login.lower()
@@ -629,7 +652,10 @@ class Manager:
             streamer.name = channel.name or streamer.name
             recording = next((v for v in channel.videos if v.recording), None)
             if not channel.online:
+                self.restricted_channels.discard(channel.login)
                 self.status[channel.login] = "離線"
+            elif recording and channel.login in self.restricted_channels:
+                self.status[channel.login] = "● 直播中 (訂閱限定 VOD，改即時串流)"
             elif recording:
                 self.status[channel.login] = "● 直播中"
             else:

@@ -8,7 +8,7 @@ from datetime import datetime, timedelta, timezone
 from tests.mock import FFMPEG, MockServer, Route, duration, m3u8, media, wait_for
 from vodlib import files, jobs as J
 from vodlib.net import Client
-from vodlib.twitch import ArchivedVideo, Channel, Twitch, TwitchError, VideoInfo
+from vodlib.twitch import ArchivedVideo, Channel, RestrictedVodError, Twitch, TwitchError, VideoInfo
 
 
 class FakeGame:
@@ -23,6 +23,8 @@ class FakeTwitch(Twitch):
     def video(self, video_id):
         if video_id == "404":
             raise TwitchError("找不到這支影片")
+        if video_id == "999999999":
+            raise RestrictedVodError("此 VOD 為訂閱者限定或無觀看權限 (999999999)")
         return f"{self.base}/{video_id}/a.m3u8", VideoInfo("標題 " + video_id, "頻道", "chan", datetime(2026, 12, 25, 12, tzinfo=timezone.utc))
 
     def live(self, login):
@@ -30,7 +32,9 @@ class FakeTwitch(Twitch):
         recording = next((v for v in (channel.videos if channel else []) if v.recording), None)
         if recording and recording.id != "restricted":
             return self.video(recording.id)
-        return f"{self.base}/live_{login}/a.m3u8", VideoInfo("即時直播 " + login, login, login, datetime(2026, 12, 25, 12, tzinfo=timezone.utc), recording=True)
+        info = VideoInfo("即時直播 " + login, login, login, datetime(2026, 12, 25, 12, tzinfo=timezone.utc), recording=True)
+        info.sub_only_vod = bool(recording and recording.id == "restricted")
+        return f"{self.base}/live_{login}/a.m3u8", info
 
     def channels(self, logins):
         return self.found
@@ -155,8 +159,19 @@ class JobsTest(unittest.TestCase):
         self.manager.twitch.found = [Channel("subonly", "SubOnly", True, [ArchivedVideo("restricted", True, now)], stream_id="777")]
         self.manager.check_streamers()
         self.assertEqual(len(self.manager.jobs), 1)
-        self.assertEqual(self.manager.jobs[0].source, "https://www.twitch.tv/subonly")
-        self.wait(self.manager.jobs[0], J.DONE)
+        job = self.manager.jobs[0]
+        self.assertEqual(job.source, "https://www.twitch.tv/subonly")
+        self.wait(job, J.DONE)
+        self.assertIn("subonly", self.manager.restricted_channels)
+        self.assertIn("訂閱限定 VOD", self.manager.status["subonly"])
+        self.assertIn("訂閱者限定", job.notice)
+        self.manager.on_auth_changed()
+        self.assertNotIn("subonly", self.manager.restricted_channels)
+
+        manual = self.manager.add("https://www.twitch.tv/videos/999999999")
+        self.wait(manual, J.ERROR)
+        self.assertTrue(manual.auth_needed)
+        self.assertIn("訂閱者限定", manual.message)
 
     def test_packaging_waits_for_game(self):
         self.publish("1")

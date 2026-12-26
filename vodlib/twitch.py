@@ -18,6 +18,10 @@ class TwitchError(Exception):
     """可以直接顯示給使用者的 Twitch 錯誤。"""
 
 
+class RestrictedVodError(TwitchError):
+    """VOD 為訂閱者限定或目前無觀看權限。"""
+
+
 def _is_vod_restricted(token_value):
     """判斷播放授權是否為訂閱者限定或被禁止存取。"""
     try:
@@ -39,6 +43,7 @@ class VideoInfo:
     login: str = ""
     created: datetime | None = None
     recording: bool = False
+    sub_only_vod: bool = False
 
     @property
     def file_name(self):
@@ -150,7 +155,7 @@ class Twitch:
             raise TwitchError("Twitch 拒絕提供這支影片的播放授權")
         info = self._info(data["video"])
         if _is_vod_restricted(token.get("value", "")):
-            raise TwitchError(f"此 VOD 為訂閱者限定或無觀看權限 ({info.login or video_id})")
+            raise RestrictedVodError(f"此 VOD 為訂閱者限定或無觀看權限 ({info.login or video_id})，可點下方「帳號授權…」設定訂閱帳號")
         query = urllib.parse.urlencode({
             "sig": token["signature"], "token": token["value"], "allow_source": "true",
             "supported_codecs": "av1,h265,h264", "p": random.randint(1, 9999999)})
@@ -195,12 +200,17 @@ class Twitch:
         if not user.get("stream"):
             raise TwitchError(f"{login} 目前沒有開台")
         edges = user["videos"]["edges"]
+        sub_only = False
         if edges and edges[0]["node"]["status"] == "RECORDING":
             try:
                 return self.video(edges[0]["node"]["id"])
+            except RestrictedVodError:
+                sub_only = True
             except TwitchError:
                 pass
-        return self.stream(login)
+        url, info = self.stream(login)
+        info.sub_only_vod = sub_only
+        return url, info
 
     def channels(self, logins):
         """用一個請求查詢多個頻道的開台狀態與最近的 VOD (每 100 個一批)。"""
