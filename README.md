@@ -2,7 +2,7 @@
 
 **為原音與穩定而生的 Twitch 自動錄製與下載工具（Windows x64 免安裝便攜版）**
 
-官網：[https://livekeeper.gg](https://livekeeper.gg) · [問題回報](https://github.com/yuzon7/LiveKeeper/issues/new) · [下載最新版本](https://github.com/yuzon7/LiveKeeper/releases/latest)
+官網：[https://yuzon7.github.io/LiveKeeper/](https://yuzon7.github.io/LiveKeeper/) · [問題回報](https://github.com/yuzon7/LiveKeeper/issues/new) · [下載最新版本](https://github.com/yuzon7/LiveKeeper/releases/latest)
 
 ---
 

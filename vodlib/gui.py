@@ -890,7 +890,7 @@ class App:
 
     def open_feedback(self):
         """開啟官網問題回報區，並自動帶入目前軟體版本號。"""
-        webbrowser.open(f"https://livekeeper.gg/?v={__version__}#feedback")
+        webbrowser.open(f"https://yuzon7.github.io/LiveKeeper/?v={__version__}#feedback")
 
     # ---- 視窗與系統匣 ----
     def hide(self):
