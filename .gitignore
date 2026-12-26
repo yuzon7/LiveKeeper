@@ -18,3 +18,7 @@ dist/
 
 # Legacy backups
 legacy/
+
+# Release packages (upload to GitHub Releases instead)
+release/
+website/downloads/*.zip

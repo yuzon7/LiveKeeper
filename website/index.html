@@ -168,7 +168,7 @@
 
         <!-- Primary Action Buttons -->
         <div class="mt-8 flex flex-wrap justify-center gap-3.5">
-          <a href="#download" class="inline-flex items-center justify-center gap-2.5 rounded-xl bg-gradient-to-br from-[#9146ff] to-[#6d28d9] px-6 py-3.5 text-[0.95rem] font-semibold text-white shadow-[0_10px_30px_-8px_rgba(145,70,255,0.75)] transition-all hover:-translate-y-0.5 hover:shadow-[0_14px_36px_-6px_rgba(145,70,255,0.92)]">
+          <a href="downloads/LiveKeeper-v1.0.0-win64.zip" download class="inline-flex items-center justify-center gap-2.5 rounded-xl bg-gradient-to-br from-[#9146ff] to-[#6d28d9] px-6 py-3.5 text-[0.95rem] font-semibold text-white shadow-[0_10px_30px_-8px_rgba(145,70,255,0.75)] transition-all hover:-translate-y-0.5 hover:shadow-[0_14px_36px_-6px_rgba(145,70,255,0.92)]">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
               <polyline points="7 10 12 15 17 10" />
@@ -576,17 +576,23 @@
           Windows 10 / 11 免安裝便攜版，解壓縮即可使用。設定檔與暫存目錄完全由你掌控。
         </p>
         <div class="mt-8 flex flex-wrap justify-center gap-3.5">
-          <button type="button" id="open-download-modal" class="inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-br from-[#9146ff] to-[#6d28d9] px-6 py-3.5 text-[0.95rem] font-semibold text-white shadow-[0_10px_30px_-8px_rgba(145,70,255,0.75)] transition-all hover:-translate-y-0.5 hover:shadow-[0_14px_36px_-6px_rgba(145,70,255,0.92)]">
+          <a href="downloads/LiveKeeper-v1.0.0-win64.zip" download id="download-link" class="inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-br from-[#9146ff] to-[#6d28d9] px-6 py-3.5 text-[0.95rem] font-semibold text-white shadow-[0_10px_30px_-8px_rgba(145,70,255,0.75)] transition-all hover:-translate-y-0.5 hover:shadow-[0_14px_36px_-6px_rgba(145,70,255,0.92)]">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
               <polyline points="7 10 12 15 17 10" />
               <line x1="12" y1="15" x2="12" y2="3" />
             </svg>
             下載 LiveKeeper v1.0.0（Windows x64）
-          </button>
+          </a>
           <a href="#features" class="inline-flex items-center justify-center rounded-xl border border-white/10 bg-white/[0.04] px-6 py-3.5 text-[0.95rem] font-semibold text-white transition-all hover:-translate-y-0.5 hover:border-white/20 hover:bg-white/[0.08]">
             檢視版本亮點
           </a>
+        </div>
+        <div class="mx-auto mt-6 max-w-[620px] rounded-xl border border-white/[0.08] bg-[#0e0e12] px-4 py-3 text-left text-xs text-lkMuted">
+          <div class="flex justify-between gap-4 py-1"><span>檔案</span><span class="font-semibold text-white">LiveKeeper-v1.0.0-win64.zip · 42.9 MB</span></div>
+          <div class="flex justify-between gap-4 py-1"><span>支援系統</span><span class="font-semibold text-white">Windows 10 / 11 (64-bit)</span></div>
+          <div class="flex justify-between gap-4 py-1"><span>內含</span><span class="font-semibold text-lkGreen">LiveKeeper.exe + FFmpeg，免安裝</span></div>
+          <div class="flex flex-col gap-1 py-1 sm:flex-row sm:justify-between sm:gap-4"><span class="shrink-0">SHA-256</span><code class="break-all font-mono text-[0.7rem] text-white/80">420511434B2DEAC34B79BB3484FAA08D01445FF30047796299A20471BF3559A2</code></div>
         </div>
       </div>
     </section>
@@ -608,36 +614,6 @@
       <div>© 2026 LiveKeeper · 僅供個人合法備份與觀看使用</div>
     </div>
   </footer>
-
-  <!-- Custom Download Notice Modal (Replaces native alert) -->
-  <div id="download-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/70 p-4 backdrop-blur-sm" role="dialog" aria-modal="true" aria-labelledby="modal-title">
-    <div class="w-full max-w-md rounded-2xl border border-lkPurple/45 bg-[#141419] p-6 shadow-[0_24px_80px_rgba(0,0,0,0.85)]">
-      <div class="mb-3 flex items-center justify-between">
-        <span class="inline-flex items-center gap-2 text-base font-bold text-white" id="modal-title">
-          <span class="h-2.5 w-2.5 rounded-full bg-lkPurpleBright"></span>
-          LiveKeeper v1.0.0 準備發布
-        </span>
-        <button type="button" id="close-download-modal" class="rounded-lg p-1.5 text-lkMuted transition hover:bg-white/10 hover:text-white" aria-label="關閉視窗">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M18 6 6 18" /><path d="m6 6 12 12" />
-          </svg>
-        </button>
-      </div>
-      <p class="text-sm leading-relaxed text-lkMuted">
-        即將打包發布！將您的 Windows x64 便攜版壓縮檔或安裝程式上傳後，直接把下載按鈕替換成實際發布網址即可提供下載。
-      </p>
-      <div class="mt-4 rounded-xl border border-white/[0.08] bg-[#0e0e12] px-4 py-3 text-xs text-lkMuted">
-        <div class="flex justify-between py-1"><span>版本號</span><span class="font-semibold text-white">v1.0.0 (Portable)</span></div>
-        <div class="flex justify-between py-1"><span>支援系統</span><span class="font-semibold text-white">Windows 10 / 11 (64-bit)</span></div>
-        <div class="flex justify-between py-1"><span>封裝依賴</span><span class="font-semibold text-lkGreen">內建免安裝環境</span></div>
-      </div>
-      <div class="mt-5 flex justify-end">
-        <button type="button" id="confirm-download-modal" class="rounded-xl bg-gradient-to-br from-[#9146ff] to-[#6d28d9] px-5 py-2.5 text-sm font-semibold text-white transition hover:brightness-110">
-          我知道了
-        </button>
-      </div>
-    </div>
-  </div>
 
   <!-- Interactive Scripts -->
   <script>
@@ -732,30 +708,6 @@
             const isOpen = item.getAttribute('data-open') === 'true';
             item.setAttribute('data-open', String(!isOpen));
           });
-        });
-
-        // 4. Custom Download Modal
-        const modal = document.getElementById('download-modal');
-        const openBtn = document.getElementById('open-download-modal');
-        const closeBtn = document.getElementById('close-download-modal');
-        const confirmBtn = document.getElementById('confirm-download-modal');
-
-        const toggleModal = (show) => {
-          if (!modal) return;
-          modal.classList.toggle('hidden', !show);
-          modal.classList.toggle('flex', show);
-        };
-
-        if (openBtn) openBtn.addEventListener('click', () => toggleModal(true));
-        if (closeBtn) closeBtn.addEventListener('click', () => toggleModal(false));
-        if (confirmBtn) confirmBtn.addEventListener('click', () => toggleModal(false));
-        if (modal) {
-          modal.addEventListener('click', (e) => {
-            if (e.target === modal) toggleModal(false);
-          });
-        }
-        document.addEventListener('keydown', (e) => {
-          if (e.key === 'Escape') toggleModal(false);
         });
       } catch (err) {
         console.error('LiveKeeper UI initialization error:', err);
