@@ -22,3 +22,11 @@ legacy/
 # Release packages (upload to GitHub Releases instead)
 release/
 website/downloads/*.zip
+
+# Secrets / credentials / certificates
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.pfx

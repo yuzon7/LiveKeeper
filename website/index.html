@@ -1,106 +1,56 @@
 <!DOCTYPE html>
-<html lang="zh-Hant" class="scroll-smooth">
+<html lang="zh-Hant">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>LiveKeeper — 為原音與穩定而生的 Twitch 自動錄製器</title>
   <meta name="description" content="LiveKeeper 是一款專為 Twitch 設計的輕量免安裝錄製與下載工具：自動監看開台、支援無 VOD 即時串流、關機斷點自動續傳、盡力還原消音原音。" />
+  <meta name="theme-color" content="#9146ff" />
+  <link rel="canonical" href="https://yuzon7.github.io/LiveKeeper/" />
   <link rel="icon" type="image/x-icon" href="favicon.ico" />
+  <link rel="apple-touch-icon" href="logo.png" />
 
-  <!-- Google Fonts: Inter & Noto Sans TC -->
+  <!-- Open Graph / Social Sharing -->
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="LiveKeeper" />
+  <meta property="og:locale" content="zh_TW" />
+  <meta property="og:url" content="https://yuzon7.github.io/LiveKeeper/" />
+  <meta property="og:title" content="LiveKeeper — Twitch 自動錄製與原音修復器" />
+  <meta property="og:description" content="15 秒即時開台偵測、支援無 VOD 即時串流、關機斷點自動續傳、免登入無廣告、無損 MP4 封裝。" />
+  <meta property="og:image" content="https://yuzon7.github.io/LiveKeeper/og-image.png" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta property="og:image:alt" content="LiveKeeper — Twitch 自動錄製與原音修復器" />
+
+  <!-- Twitter Card -->
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="LiveKeeper — Twitch 自動錄製與原音修復器" />
+  <meta name="twitter:description" content="15 秒即時開台偵測、支援無 VOD 即時串流、關機斷點自動續傳、免登入無廣告、無損 MP4 封裝。" />
+  <meta name="twitter:image" content="https://yuzon7.github.io/LiveKeeper/og-image.png" />
+
+  <!-- Google Fonts (Exact weights used) -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Noto+Sans+TC:wght@400;500;700;900&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Noto+Sans+TC:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
 
-  <!-- Tailwind CSS CDN -->
-  <script src="https://cdn.tailwindcss.com"></script>
-  <script>
-    tailwind.config = {
-      theme: {
-        extend: {
-          fontFamily: {
-            sans: ['"Inter"', '"Noto Sans TC"', '"Microsoft JhengHei UI"', 'system-ui', 'sans-serif'],
-          },
-          colors: {
-            lkBg: '#0b0b0e',
-            lkElevated: '#121217',
-            lkSurface: '#18181d',
-            lkPurple: '#9146ff',
-            lkPurpleBright: '#bf94ff',
-            lkGreen: '#4ade80',
-            lkRed: '#f43f5e',
-            lkMuted: '#a1a1b0',
-          },
-          keyframes: {
-            livePulse: {
-              '0%, 100%': { boxShadow: '0 0 0 3px rgba(244, 63, 94, 0.28)' },
-              '50%': { boxShadow: '0 0 0 8px rgba(244, 63, 94, 0)' },
-            }
-          },
-          animation: {
-            'live-pulse': 'livePulse 1.8s infinite',
-          }
-        }
-      }
-    };
-  </script>
-
-  <style>
-    /* Ambient glow & grid backdrop matching original design tokens */
-    body {
-      background-color: #0b0b0e;
-      color: #f4f4f7;
-      overflow-x: hidden;
-      -webkit-font-smoothing: antialiased;
-    }
-
-    .bg-ambient-top {
-      background: radial-gradient(circle, rgba(145, 70, 255, 0.52), transparent 70%);
-    }
-
-    .bg-ambient-side {
-      background: radial-gradient(circle, rgba(91, 63, 168, 0.35), transparent 70%);
-    }
-
-    .bg-grid-overlay {
-      background-image:
-        linear-gradient(rgba(255, 255, 255, 0.025) 1px, transparent 1px),
-        linear-gradient(90deg, rgba(255, 255, 255, 0.025) 1px, transparent 1px);
-      background-size: 64px 64px;
-      -webkit-mask-image: radial-gradient(ellipse 80% 55% at 50% 0%, #000 30%, transparent 100%);
-      mask-image: radial-gradient(ellipse 80% 55% at 50% 0%, #000 30%, transparent 100%);
-    }
-
-    /* FAQ smooth accordion */
-    .faq-answer {
-      display: grid;
-      grid-template-rows: 0fr;
-      transition: grid-template-rows 0.28s ease;
-    }
-    .faq-item[data-open="true"] .faq-answer {
-      grid-template-rows: 1fr;
-    }
-    .faq-item[data-open="true"] .faq-plus {
-      transform: rotate(45deg);
-    }
-  </style>
+  <!-- Static compiled stylesheet (No render-blocking CDN JS) -->
+  <link rel="stylesheet" href="styles.css" />
 </head>
-<body class="relative min-h-screen font-sans selection:bg-lkPurple/40 selection:text-white">
+<body>
 
   <!-- Ambient Glow & Grid Background -->
-  <div class="pointer-events-none fixed inset-0 z-0 overflow-hidden" aria-hidden="true">
-    <div class="bg-ambient-top absolute -top-56 left-1/2 h-[680px] w-[680px] -translate-x-1/2 rounded-full opacity-45 blur-[120px]"></div>
-    <div class="bg-ambient-side absolute -right-44 top-[42%] h-[520px] w-[520px] rounded-full opacity-45 blur-[120px]"></div>
-    <div class="bg-grid-overlay absolute inset-0"></div>
+  <div class="ambient-layer" aria-hidden="true">
+    <div class="ambient-top"></div>
+    <div class="ambient-side"></div>
+    <div class="grid-overlay"></div>
   </div>
 
   <!-- Navigation Bar -->
-  <header class="sticky top-0 z-50 border-b border-white/[0.08] bg-[#0b0b0e]/75 backdrop-blur-xl">
-    <div class="mx-auto flex h-[70px] w-[min(100%-32px,1180px)] items-center justify-between">
-      <!-- Brand Logo (Vector recreation of LiveKeeper icon) -->
-      <a href="#" class="inline-flex items-center gap-2.5 text-lg font-extrabold tracking-tight text-white">
-        <span class="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] shadow-[0_0_24px_rgba(145,70,255,0.35)]">
-          <svg viewBox="0 0 64 64" class="h-9 w-9" aria-hidden="true">
+  <header class="site-header">
+    <div class="container nav-inner">
+      <a href="#" class="brand">
+        <span class="brand-icon">
+          <svg viewBox="0 0 64 64" aria-hidden="true">
             <defs>
               <linearGradient id="lkBgGrad" x1="0" y1="0" x2="0" y2="1">
                 <stop offset="0%" stop-color="#2a2a30" />
@@ -126,90 +76,92 @@
           </svg>
         </span>
         <span>LiveKeeper</span>
-        <span class="rounded-full border border-lkPurple/45 bg-lkPurple/15 px-2 py-0.5 text-[0.7rem] font-bold text-lkPurpleBright">v1.0.0</span>
+        <span class="version-badge">v1.0.1</span>
       </a>
 
-      <!-- Desktop Nav Links -->
-      <nav class="hidden items-center gap-7 text-[0.94rem] font-medium text-lkMuted md:flex" aria-label="主要導覽">
-        <a href="#features" class="transition-colors hover:text-white">核心功能</a>
-        <a href="#recovery" class="transition-colors hover:text-white">原音修復</a>
-        <a href="#faq" class="transition-colors hover:text-white">常見問題</a>
-        <a href="#feedback" class="transition-colors hover:text-white">問題回報</a>
-        <a href="#donate" class="transition-colors hover:text-white">贊助支持</a>
+      <nav class="nav-links" aria-label="主要導覽">
+        <a href="#features">核心功能</a>
+        <a href="#recovery">原音修復</a>
+        <a href="#workflow">使用流程</a>
+        <a href="#faq">常見問題</a>
+        <a href="#feedback">問題回報</a>
+        <a href="#donate">贊助支持</a>
       </nav>
 
-      <!-- CTA Button -->
-      <div class="flex items-center gap-2">
-        <a href="#download" class="inline-flex items-center justify-center rounded-xl bg-gradient-to-br from-[#9146ff] to-[#6d28d9] px-4 py-2 text-sm font-semibold text-white shadow-[0_10px_28px_-8px_rgba(145,70,255,0.75)] transition-all hover:-translate-y-0.5 hover:shadow-[0_14px_34px_-6px_rgba(145,70,255,0.9)]">
-          免費下載
-        </a>
+      <div class="nav-actions">
+        <a href="#download" class="btn btn-primary btn-sm">免費下載</a>
+        <button type="button" id="mobile-menu-btn" class="menu-toggle" aria-expanded="false" aria-controls="mobile-nav" aria-label="開啟導覽選單">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <line x1="4" x2="20" y1="6" y2="6" />
+            <line x1="4" x2="20" y1="12" y2="12" />
+            <line x1="4" x2="20" y1="18" y2="18" />
+          </svg>
+        </button>
       </div>
     </div>
+
+    <nav id="mobile-nav" class="mobile-nav" aria-label="行動版導覽">
+      <div class="mobile-nav-grid">
+        <a href="#features">核心功能</a>
+        <a href="#recovery">原音修復</a>
+        <a href="#workflow">使用流程</a>
+        <a href="#faq">常見問題</a>
+        <a href="#feedback">問題回報</a>
+        <a href="#donate">贊助支持</a>
+      </div>
+    </nav>
   </header>
 
-  <main class="relative z-10">
+  <main>
     <!-- Hero Section -->
-    <section class="pb-14 pt-16 text-center sm:pt-20">
-      <div class="mx-auto w-[min(100%-32px,1180px)]">
-        <!-- Live Pill -->
-        <div class="mb-6 inline-flex items-center gap-2.5 rounded-full border border-lkPurple/45 bg-lkPurple/10 px-3.5 py-1.5 text-xs font-semibold text-lkPurpleBright sm:text-sm">
-          <span class="h-2 w-2 rounded-full bg-lkRed animate-live-pulse"></span>
-          <span>免安裝便攜版 · 15 秒即時開台偵測 · 支援無 VOD 直播</span>
+    <section class="hero">
+      <div class="container">
+        <div class="live-pill">
+          <span class="live-dot" aria-hidden="true"></span>
+          <span>免安裝便攜版 · 15 秒即時偵測 · 支援無 VOD</span>
         </div>
 
-        <!-- Main Heading -->
-        <h1 class="mx-auto max-w-[860px] text-[2.25rem] font-extrabold leading-[1.15] tracking-tight text-white sm:text-5xl lg:text-[4.15rem]">
+        <h1>
           不錯過任何一場直播<br />
-          <span class="bg-gradient-to-r from-white via-[#bf94ff] to-[#9146ff] bg-clip-text text-transparent">守住原音、斷電也能自動續傳</span>
+          <span class="gradient-text">守住原音、斷電也能自動續傳</span>
         </h1>
 
-        <p class="mx-auto mt-5 max-w-[650px] text-base leading-relaxed text-lkMuted sm:text-lg">
+        <p class="hero-sub">
           專為重度 Twitch 觀眾與剪輯師打造的 Windows 桌面錄製器。免登入、無廣告、低資源背景常駐，開台自動錄製、關機重開自動接續補抓。
         </p>
 
-        <!-- Primary Action Buttons -->
-        <div class="mt-8 flex flex-wrap justify-center gap-3.5">
-          <a href="https://github.com/yuzon7/LiveKeeper/releases/download/v1.0.0/LiveKeeper-v1.0.0-win64.zip" class="inline-flex items-center justify-center gap-2.5 rounded-xl bg-gradient-to-br from-[#9146ff] to-[#6d28d9] px-6 py-3.5 text-[0.95rem] font-semibold text-white shadow-[0_10px_30px_-8px_rgba(145,70,255,0.75)] transition-all hover:-translate-y-0.5 hover:shadow-[0_14px_36px_-6px_rgba(145,70,255,0.92)]">
+        <div class="hero-cta">
+          <a href="https://github.com/yuzon7/LiveKeeper/releases/download/v1.0.1/LiveKeeper-v1.0.1-win64.zip" class="btn btn-primary" rel="noopener noreferrer">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
               <polyline points="7 10 12 15 17 10" />
               <line x1="12" y1="15" x2="12" y2="3" />
             </svg>
-            下載 Windows 版 v1.0.0
+            下載 Windows 版 v1.0.1
           </a>
-          <a href="#features" class="inline-flex items-center justify-center rounded-xl border border-white/10 bg-white/[0.04] px-6 py-3.5 text-[0.95rem] font-semibold text-white transition-all hover:-translate-y-0.5 hover:border-white/20 hover:bg-white/[0.08]">
-            查看全部功能
-          </a>
+          <a href="#features" class="btn btn-ghost">查看全部功能</a>
         </div>
 
-        <!-- Feature Badges -->
-        <div class="mt-5 flex flex-wrap justify-center gap-x-5 gap-y-2 text-[0.84rem] text-lkMuted">
+        <div class="hero-meta">
           <span>✓ 免登入 Twitch 帳號</span>
           <span>✓ 玩遊戲自動限速不卡頓</span>
           <span>✓ 自訂儲存與 SSD 暫存位置</span>
           <span>✓ 無損 MP4 封裝</span>
         </div>
 
-        <!-- Desktop App Interactive Mockup (Generic Demo Channels Only) -->
-        <div class="relative mx-auto mt-14 max-w-[980px] rounded-[22px] bg-gradient-to-b from-lkPurple/55 via-white/[0.06] to-transparent p-[1.5px] shadow-[0_36px_90px_-20px_rgba(0,0,0,0.85),0_0_80px_-20px_rgba(145,70,255,0.38)]">
-          <div class="overflow-hidden rounded-[20px] bg-[#0e0e10] text-left">
-            <!-- Window Bar -->
-            <div class="flex items-center justify-between border-b border-white/[0.08] bg-[#141418] px-4 py-3 text-xs text-lkMuted sm:px-5 sm:text-[0.84rem]">
-              <div class="flex items-center gap-2">
-                <span class="h-2.5 w-2.5 rounded-full bg-[#2f2f37]"></span>
-                <span class="h-2.5 w-2.5 rounded-full bg-[#2f2f37]"></span>
-                <span class="h-2.5 w-2.5 rounded-full bg-[#2f2f37]"></span>
-              </div>
-              <span class="truncate px-2 font-medium text-white/80">LiveKeeper v1.0.0 — Twitch 錄製與下載</span>
-              <span class="shrink-0 font-medium text-lkGreen">● 監看中 · 15s</span>
+        <!-- Interactive App Mockup -->
+        <div class="mockup-frame">
+          <div class="mockup">
+            <div class="mockup-bar">
+              <div class="window-dots" aria-hidden="true"><span></span><span></span><span></span></div>
+              <span class="mockup-title">LiveKeeper v1.0.1 — Twitch 錄製與下載</span>
+              <span class="mockup-status">● 監看中 · 15s</span>
             </div>
 
-            <!-- Window Body -->
-            <div class="p-4 sm:p-6">
-              <!-- Channel Watchlist Header -->
-              <div class="mb-2.5 flex flex-wrap items-center justify-between gap-2 text-sm font-bold text-lkPurpleBright">
+            <div class="mockup-body">
+              <div class="mock-head">
                 <span>監看頻道清單（可自由拖曳排序）</span>
-                <span class="inline-flex items-center gap-2 rounded-lg border border-lkPurple/55 bg-[#18181b] px-3 py-1 text-xs font-normal text-white/90">
+                <span class="mock-search">
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                     <circle cx="11" cy="11" r="8" />
                     <path d="m21 21-4.3-4.3" />
@@ -217,76 +169,62 @@
                   輸入頻道名稱 · 全語系即時推測
                 </span>
               </div>
-
-              <!-- Channel Table (Responsive scroll container for very small viewports) -->
-              <div class="mb-5 overflow-x-auto rounded-xl border border-white/[0.08] bg-[#18181b]">
-                <div class="min-w-[540px]" id="mock-channel-list">
-                  <div class="grid grid-cols-[1.45fr_1.3fr_0.75fr_0.75fr] items-center gap-3 border-b border-white/[0.05] bg-[#222228] px-4 py-2.5 text-xs font-semibold text-lkMuted">
+              <p class="scroll-hint">← 左右滑動查看完整表格 →</p>
+              <div class="mock-table-wrap">
+                <div class="mock-table" id="mock-channel-list">
+                  <div class="mock-row head">
                     <span>頻道名稱</span>
                     <span>狀態</span>
                     <span class="text-center">開台自動錄製</span>
                     <span class="text-center">自動抓 VOD</span>
                   </div>
-
-                  <!-- Demo Row 1 -->
-                  <div class="mock-channel-row grid cursor-pointer grid-cols-[1.45fr_1.3fr_0.75fr_0.75fr] items-center gap-3 border-b border-white/[0.05] bg-lkPurple/15 px-4 py-3 text-sm transition-colors hover:bg-lkPurple/20">
-                    <span class="font-medium text-white">示範頻道 Alpha (demo_alpha)</span>
-                    <span class="font-semibold text-[#ff5c77]">● 直播中</span>
-                    <button type="button" class="mock-toggle mx-auto rounded px-2 py-0.5 text-base font-bold text-lkPurpleBright transition hover:bg-white/10" aria-label="切換開台自動錄製" data-checked="true">☑</button>
-                    <button type="button" class="mock-toggle mx-auto rounded px-2 py-0.5 text-base font-bold text-[#52525e] transition hover:bg-white/10" aria-label="切換自動抓 VOD" data-checked="false">☐</button>
+                  <div class="mock-row selectable selected">
+                    <span class="text-white">示範頻道 Alpha (demo_alpha)</span>
+                    <span class="text-live">● 直播中</span>
+                    <button type="button" class="mock-toggle checked" aria-label="切換示範頻道 Alpha 開台自動錄製" aria-pressed="true" data-checked="true">☑</button>
+                    <button type="button" class="mock-toggle" aria-label="切換示範頻道 Alpha 自動抓 VOD" aria-pressed="false" data-checked="false">☐</button>
                   </div>
-
-                  <!-- Demo Row 2 -->
-                  <div class="mock-channel-row grid cursor-pointer grid-cols-[1.45fr_1.3fr_0.75fr_0.75fr] items-center gap-3 border-b border-white/[0.05] px-4 py-3 text-sm transition-colors hover:bg-white/[0.03]">
-                    <span class="font-medium text-white">demo_stream_beta</span>
-                    <span class="font-semibold text-[#ff5c77]">● 直播中 (即時串流，無 VOD)</span>
-                    <button type="button" class="mock-toggle mx-auto rounded px-2 py-0.5 text-base font-bold text-lkPurpleBright transition hover:bg-white/10" aria-label="切換開台自動錄製" data-checked="true">☑</button>
-                    <button type="button" class="mock-toggle mx-auto rounded px-2 py-0.5 text-base font-bold text-[#52525e] transition hover:bg-white/10" aria-label="切換自動抓 VOD" data-checked="false">☐</button>
+                  <div class="mock-row selectable">
+                    <span class="text-white">demo_stream_beta</span>
+                    <span class="text-live">● 直播中 (即時串流，無 VOD)</span>
+                    <button type="button" class="mock-toggle checked" aria-label="切換 demo_stream_beta 開台自動錄製" aria-pressed="true" data-checked="true">☑</button>
+                    <button type="button" class="mock-toggle" aria-label="切換 demo_stream_beta 自動抓 VOD" aria-pressed="false" data-checked="false">☐</button>
                   </div>
-
-                  <!-- Demo Row 3 -->
-                  <div class="mock-channel-row grid cursor-pointer grid-cols-[1.45fr_1.3fr_0.75fr_0.75fr] items-center gap-3 px-4 py-3 text-sm transition-colors hover:bg-white/[0.03]">
-                    <span class="font-medium text-white">示範頻道 Gamma (demo_gamma)</span>
-                    <span class="text-lkMuted">離線</span>
-                    <button type="button" class="mock-toggle mx-auto rounded px-2 py-0.5 text-base font-bold text-lkPurpleBright transition hover:bg-white/10" aria-label="切換開台自動錄製" data-checked="true">☑</button>
-                    <button type="button" class="mock-toggle mx-auto rounded px-2 py-0.5 text-base font-bold text-[#52525e] transition hover:bg-white/10" aria-label="切換自動抓 VOD" data-checked="false">☐</button>
+                  <div class="mock-row selectable">
+                    <span class="text-white">示範頻道 Gamma (demo_gamma)</span>
+                    <span class="text-muted">離線</span>
+                    <button type="button" class="mock-toggle checked" aria-label="切換示範頻道 Gamma 開台自動錄製" aria-pressed="true" data-checked="true">☑</button>
+                    <button type="button" class="mock-toggle" aria-label="切換示範頻道 Gamma 自動抓 VOD" aria-pressed="false" data-checked="false">☐</button>
                   </div>
                 </div>
               </div>
 
-              <!-- Download Tasks Header -->
-              <div class="mb-2.5 flex flex-wrap items-center justify-between gap-2 text-sm font-bold text-lkPurpleBright">
+              <div class="mock-head">
                 <span>下載與錄製任務（支援框選多選與排序）</span>
-                <span class="text-xs font-normal text-lkMuted">遊戲中自動限速 3 MB/s</span>
+                <span class="text-muted">遊戲中自動限速 3 MB/s</span>
               </div>
-
-              <!-- Tasks Table -->
-              <div class="overflow-x-auto rounded-xl border border-white/[0.08] bg-[#18181b]">
-                <div class="min-w-[540px]">
-                  <div class="grid grid-cols-[1.7fr_1.2fr_0.6fr_0.6fr] items-center gap-3 border-b border-white/[0.05] bg-[#222228] px-4 py-2.5 text-xs font-semibold text-lkMuted">
+              <div class="mock-table-wrap last">
+                <div class="mock-table">
+                  <div class="mock-row tasks head">
                     <span>任務名稱</span>
                     <span>狀態 / 進度</span>
                     <span class="text-right">已下載</span>
                     <span class="text-right">速度</span>
                   </div>
-
-                  <div class="grid grid-cols-[1.7fr_1.2fr_0.6fr_0.6fr] items-center gap-3 border-b border-white/[0.05] px-4 py-3 text-sm">
+                  <div class="mock-row tasks">
                     <span class="truncate text-white">2026-12-26 示範頻道 Alpha - 深夜開台</span>
-                    <span class="font-semibold text-lkGreen">● 錄製中 · 已錄 01:24:18</span>
-                    <span class="text-right tabular-nums text-white/90">2.84 GB</span>
-                    <span class="text-right tabular-nums text-white/90">5.2 MB/s</span>
+                    <span class="text-green">● 錄製中 · 已錄 01:24:18</span>
+                    <span class="text-right tabular">2.84 GB</span>
+                    <span class="text-right tabular">5.2 MB/s</span>
                   </div>
-
-                  <div class="grid grid-cols-[1.7fr_1.2fr_0.6fr_0.6fr] items-center gap-3 px-4 py-3 text-sm">
+                  <div class="mock-row tasks">
                     <span class="truncate text-white">2026-12-25 精選 VOD（斷點自動續傳）</span>
-                    <div class="flex items-center gap-2">
-                      <div class="h-2 flex-1 overflow-hidden rounded-full bg-[#2b2b33]">
-                        <div class="h-full w-[76%] rounded-full bg-gradient-to-r from-[#9146ff] to-[#bf94ff]"></div>
-                      </div>
-                      <span class="text-xs tabular-nums text-lkMuted">76%</span>
+                    <div class="progress-row">
+                      <div class="progress-track"><div class="progress-fill"></div></div>
+                      <span class="text-muted tabular">76%</span>
                     </div>
-                    <span class="text-right tabular-nums text-white/90">4.12 GB</span>
-                    <span class="text-right tabular-nums text-white/90">18.4 MB/s</span>
+                    <span class="text-right tabular">4.12 GB</span>
+                    <span class="text-right tabular">18.4 MB/s</span>
                   </div>
                 </div>
               </div>
@@ -297,54 +235,50 @@
     </section>
 
     <!-- Stats Strip -->
-    <section class="pb-4 pt-8">
-      <div class="mx-auto grid w-[min(100%-32px,1180px)] grid-cols-2 gap-4 lg:grid-cols-4">
-        <div class="rounded-xl border border-white/[0.08] bg-[#18181d]/80 px-5 py-5 text-center backdrop-blur-md">
-          <div class="text-3xl font-extrabold tracking-tight text-white">15<span class="text-lkPurpleBright">s</span></div>
-          <div class="mt-1 text-xs text-lkMuted sm:text-sm">批次開台偵測間隔，低流量零延遲</div>
+    <section class="stats-section">
+      <div class="container stats-grid">
+        <div class="stat-card">
+          <div class="stat-value">15<span>s</span></div>
+          <div class="stat-label">批次開台偵測間隔，低流量零延遲</div>
         </div>
-        <div class="rounded-xl border border-white/[0.08] bg-[#18181d]/80 px-5 py-5 text-center backdrop-blur-md">
-          <div class="text-3xl font-extrabold tracking-tight text-white">100<span class="text-lkPurpleBright">%</span></div>
-          <div class="mt-1 text-xs text-lkMuted sm:text-sm">無損 Copy 封裝 MP4，不重新編碼</div>
+        <div class="stat-card">
+          <div class="stat-value">100<span>%</span></div>
+          <div class="stat-label">無損 Copy 封裝 MP4，不重新編碼</div>
         </div>
-        <div class="rounded-xl border border-white/[0.08] bg-[#18181d]/80 px-5 py-5 text-center backdrop-blur-md">
-          <div class="text-3xl font-extrabold tracking-tight text-white">2<span class="text-lkPurpleBright">×</span></div>
-          <div class="mt-1 text-xs text-lkMuted sm:text-sm">自動分辨 SSD 暫存，讀寫分流更快</div>
+        <div class="stat-card">
+          <div class="stat-value">2<span>×</span></div>
+          <div class="stat-label">自動分辨 SSD 暫存，讀寫分流更快</div>
         </div>
-        <div class="rounded-xl border border-white/[0.08] bg-[#18181d]/80 px-5 py-5 text-center backdrop-blur-md">
-          <div class="text-3xl font-extrabold tracking-tight text-white">0</div>
-          <div class="mt-1 text-xs text-lkMuted sm:text-sm">不需登入帳號、無廣告、無遙測</div>
+        <div class="stat-card">
+          <div class="stat-value">0</div>
+          <div class="stat-label">不需登入帳號、無廣告、無遙測</div>
         </div>
       </div>
     </section>
 
     <!-- Core Features -->
-    <section id="features" class="pt-20 sm:pt-24">
-      <div class="mx-auto w-[min(100%-32px,1180px)]">
-        <div class="mx-auto mb-12 max-w-[680px] text-center">
-          <div class="mb-2.5 text-xs font-bold uppercase tracking-[0.12em] text-lkPurpleBright">Core Features</div>
-          <h2 class="text-3xl font-extrabold leading-tight tracking-tight text-white sm:text-4xl">專為真實使用場景打磨的每個細節</h2>
-          <p class="mt-3.5 text-base text-lkMuted">不是只會跑指令的下載腳本，而是一套可以整天安心掛在背景、陪你打遊戲也不打擾的桌面工具。</p>
+    <section id="features" class="section">
+      <div class="container">
+        <div class="section-head">
+          <div class="eyebrow">Core Features</div>
+          <h2>專為真實使用場景打磨的每個細節</h2>
+          <p>不是只會跑指令的下載腳本，而是一套可以整天安心掛在背景、陪你打遊戲也不打擾的桌面工具。</p>
         </div>
 
-        <div class="grid grid-cols-1 gap-4 lg:grid-cols-3">
-          <!-- Wide Card -->
-          <article class="rounded-[18px] border border-white/[0.08] bg-[#18181d]/80 p-7 backdrop-blur-md transition-all duration-200 hover:-translate-y-1 hover:border-lkPurple/45 hover:shadow-[0_20px_50px_-24px_rgba(145,70,255,0.45)] lg:col-span-2">
-            <div class="mb-4 grid h-12 w-12 place-items-center rounded-[13px] border border-lkPurple/45 bg-gradient-to-br from-lkPurple/25 to-lkPurple/5 text-lkPurpleBright">
-              <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <div class="bento-grid">
+          <article class="feature-card wide">
+            <div class="icon-box">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" />
               </svg>
             </div>
-            <h3 class="mb-2 text-xl font-bold text-white">重開機自動斷點續傳</h3>
-            <p class="text-[0.94rem] leading-relaxed text-lkMuted">
-              每個分片下載時都會同步將任務來源、頻道分類與影片資訊原子寫入暫存資料夾。就算意外關機、停電或程式中斷，下次啟動會自動重新取得最新授權網址、保留所有已完成的分片，只補抓缺少的片段並完成封裝。
-            </p>
+            <h3>重開機自動斷點續傳</h3>
+            <p>每個分片下載時都會同步將任務來源、頻道分類與影片資訊原子寫入暫存資料夾。就算意外關機、停電或程式中斷，下次啟動會自動重新取得最新授權網址、保留所有已完成的分片，只補抓缺少的片段並完成封裝。</p>
           </article>
 
-          <!-- Card 2 -->
-          <article class="rounded-[18px] border border-white/[0.08] bg-[#18181d]/80 p-7 backdrop-blur-md transition-all duration-200 hover:-translate-y-1 hover:border-lkPurple/45 hover:shadow-[0_20px_50px_-24px_rgba(145,70,255,0.45)]">
-            <div class="mb-4 grid h-12 w-12 place-items-center rounded-[13px] border border-lkPurple/45 bg-gradient-to-br from-lkPurple/25 to-lkPurple/5 text-lkPurpleBright">
-              <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <article class="feature-card">
+            <div class="icon-box">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <path d="M4.9 19.1C1 15.2 1 8.8 4.9 4.9" />
                 <path d="M7.8 16.2c-2.3-2.3-2.3-6.1 0-8.5" />
                 <circle cx="12" cy="12" r="2" />
@@ -352,30 +286,24 @@
                 <path d="M19.1 4.9C23 8.8 23 15.1 19.1 19" />
               </svg>
             </div>
-            <h3 class="mb-2 text-xl font-bold text-white">無 VOD 也能即時錄製</h3>
-            <p class="text-[0.94rem] leading-relaxed text-lkMuted">
-              頻道關閉自動存檔？LiveKeeper 會自動切換成即時串流 HLS 播放清單繼續錄製，並在清單狀態中清楚標示是否為無 VOD 即時串流。
-            </p>
+            <h3>無 VOD 也能即時錄製</h3>
+            <p>頻道關閉自動存檔？LiveKeeper 會自動切換成即時串流 HLS 播放清單繼續錄製，並在清單狀態中清楚標示是否為無 VOD 即時串流。</p>
           </article>
 
-          <!-- Card 3 -->
-          <article class="rounded-[18px] border border-white/[0.08] bg-[#18181d]/80 p-7 backdrop-blur-md transition-all duration-200 hover:-translate-y-1 hover:border-lkPurple/45 hover:shadow-[0_20px_50px_-24px_rgba(145,70,255,0.45)]">
-            <div class="mb-4 grid h-12 w-12 place-items-center rounded-[13px] border border-lkPurple/45 bg-gradient-to-br from-lkPurple/25 to-lkPurple/5 text-lkPurpleBright">
-              <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <article class="feature-card">
+            <div class="icon-box">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <circle cx="11" cy="11" r="8" />
                 <path d="m21 21-4.3-4.3" />
               </svg>
             </div>
-            <h3 class="mb-2 text-xl font-bold text-white">全語系即時搜尋推測</h3>
-            <p class="text-[0.94rem] leading-relaxed text-lkMuted">
-              支援中文、日文、韓文、英文顯示名稱與帳號，打幾個字就能即時跳出頭像、帳號與直播狀態徽章，點一下即加入監看清單。
-            </p>
+            <h3>全語系即時搜尋推測</h3>
+            <p>支援中文、日文、韓文、英文顯示名稱與帳號，打幾個字就能即時跳出頭像、帳號與直播狀態徽章，點一下即加入監看清單。</p>
           </article>
 
-          <!-- Card 4 -->
-          <article class="rounded-[18px] border border-white/[0.08] bg-[#18181d]/80 p-7 backdrop-blur-md transition-all duration-200 hover:-translate-y-1 hover:border-lkPurple/45 hover:shadow-[0_20px_50px_-24px_rgba(145,70,255,0.45)]">
-            <div class="mb-4 grid h-12 w-12 place-items-center rounded-[13px] border border-lkPurple/45 bg-gradient-to-br from-lkPurple/25 to-lkPurple/5 text-lkPurpleBright">
-              <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <article class="feature-card">
+            <div class="icon-box">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <line x1="6" x2="10" y1="12" y2="12" />
                 <line x1="8" x2="8" y1="10" y2="14" />
                 <line x1="15" x2="15.01" y1="13" y2="13" />
@@ -383,16 +311,13 @@
                 <rect width="20" height="12" x="2" y="6" rx="2" />
               </svg>
             </div>
-            <h3 class="mb-2 text-xl font-bold text-white">遊戲模式自動降載與限速</h3>
-            <p class="text-[0.94rem] leading-relaxed text-lkMuted">
-              自動偵測全螢幕遊戲，降低程序 CPU 與磁碟 I/O 優先權，並套用下載上限與暫緩封裝，直到遊戲結束後才全速合併 MP4。
-            </p>
+            <h3>遊戲模式自動降載與限速</h3>
+            <p>自動偵測全螢幕遊戲，降低程序 CPU 與磁碟 I/O 優先權，並套用下載上限與暫緩封裝，直到遊戲結束後才全速合併 MP4。</p>
           </article>
 
-          <!-- Card 5 -->
-          <article class="rounded-[18px] border border-white/[0.08] bg-[#18181d]/80 p-7 backdrop-blur-md transition-all duration-200 hover:-translate-y-1 hover:border-lkPurple/45 hover:shadow-[0_20px_50px_-24px_rgba(145,70,255,0.45)]">
-            <div class="mb-4 grid h-12 w-12 place-items-center rounded-[13px] border border-lkPurple/45 bg-gradient-to-br from-lkPurple/25 to-lkPurple/5 text-lkPurpleBright">
-              <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <article class="feature-card">
+            <div class="icon-box">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <path d="m3 16 4 4 4-4" />
                 <path d="M7 20V4" />
                 <path d="M11 4h10" />
@@ -400,72 +325,63 @@
                 <path d="M11 12h4" />
               </svg>
             </div>
-            <h3 class="mb-2 text-xl font-bold text-white">自由排序與多選框選操作</h3>
-            <p class="text-[0.94rem] leading-relaxed text-lkMuted">
-              上方頻道列表支援滑鼠拖曳排序，下方下載任務支援長按框選多筆與上／下調整下載順序，想先抓哪支影片完全自己決定。
-            </p>
+            <h3>自由排序與多選框選操作</h3>
+            <p>上方頻道列表支援滑鼠拖曳排序，下方下載任務支援長按框選多筆與上／下調整下載順序，想先抓哪支影片完全自己決定。</p>
           </article>
         </div>
       </div>
     </section>
 
     <!-- Audio Recovery Interactive Demo -->
-    <section id="recovery" class="pt-20 sm:pt-24">
-      <div class="mx-auto w-[min(100%-32px,1180px)]">
-        <div class="mx-auto mb-12 max-w-[680px] text-center">
-          <div class="mb-2.5 text-xs font-bold uppercase tracking-[0.12em] text-lkPurpleBright">Audio Recovery</div>
-          <h2 class="text-3xl font-extrabold leading-tight tracking-tight text-white sm:text-4xl">雙重策略，把消音片段救回來</h2>
-          <p class="mt-3.5 text-base text-lkMuted">下載前先透過兩種標頭比對與候選網址探測，優先採用無後綴或有聲版本，只在確認被伺服器鎖定時才退回消音版。</p>
+    <section id="recovery" class="section">
+      <div class="container">
+        <div class="section-head">
+          <div class="eyebrow">Audio Recovery</div>
+          <h2>雙重策略，把消音片段救回來</h2>
+          <p>下載前先透過兩種標頭比對與候選網址探測，優先採用無後綴或有聲版本，只在確認被伺服器鎖定時才退回消音版。</p>
         </div>
 
-        <div class="grid grid-cols-1 items-center gap-8 rounded-[18px] border border-white/[0.08] bg-[#18181d]/80 p-6 backdrop-blur-md sm:p-8 lg:grid-cols-[1fr_1.15fr]">
+        <div class="recovery-panel">
           <div>
-            <div class="mb-5 inline-flex rounded-xl border border-white/[0.08] bg-[#141418] p-1.5" role="tablist">
-              <button type="button" data-mode="vod" class="mode-tab rounded-[9px] bg-lkPurple px-4 py-2 text-sm font-semibold text-white shadow-[0_6px_18px_-6px_rgba(145,70,255,0.85)] transition-all">
-                自動回抓 VOD
-              </button>
-              <button type="button" data-mode="live" class="mode-tab rounded-[9px] px-4 py-2 text-sm font-semibold text-lkMuted transition-all hover:text-white">
-                無 VOD 即時串流
-              </button>
+            <div class="mode-tabs" role="tablist" aria-label="錄製模式切換">
+              <button type="button" role="tab" aria-selected="true" data-mode="vod" class="mode-tab active">自動回抓 VOD</button>
+              <button type="button" role="tab" aria-selected="false" data-mode="live" class="mode-tab">無 VOD 即時串流</button>
             </div>
-            <h3 id="mode-title" class="mb-2.5 text-xl font-bold text-white sm:text-2xl">從開台第一秒補抓，並修復消音片段</h3>
-            <p id="mode-desc" class="text-[0.95rem] leading-relaxed text-lkMuted">
-              頻道開啟 VOD 自動存檔時，就算你中途才開程式，LiveKeeper 也會自動回抓整場直播的開頭片段，並在封裝前輸出完整的消音修復報告。
-            </p>
+            <h3 id="mode-title">從開台第一秒補抓，並修復消音片段</h3>
+            <p id="mode-desc">頻道開啟 VOD 自動存檔時，就算你中途才開程式，LiveKeeper 也會自動回抓整場直播的開頭片段，並在封裝前輸出完整的消音修復報告。</p>
           </div>
 
-          <div id="wave-list" class="flex flex-col gap-3">
-            <!-- Rendered by JS & initialized for SSR -->
-            <div class="rounded-xl border border-white/[0.08] bg-[#141418] p-4">
-              <div class="mb-2 flex justify-between text-xs sm:text-sm">
-                <span class="text-white/90">原始清單（標記消音）</span>
-                <span class="text-lkMuted">3 片消音</span>
+          <div id="wave-list" class="wave-list" role="tabpanel">
+            <div class="wave-card">
+              <div class="wave-meta">
+                <span>原始清單（標記消音）</span>
+                <span class="text-muted">3 片消音</span>
               </div>
-              <div class="flex h-6 gap-1">
-                <span class="flex-1 rounded bg-lkPurple/90"></span>
-                <span class="flex-1 rounded bg-lkPurple/90"></span>
-                <span class="flex-1 rounded bg-[#30303a]/60"></span>
-                <span class="flex-1 rounded bg-[#30303a]/60"></span>
-                <span class="flex-1 rounded bg-lkPurple/90"></span>
-                <span class="flex-1 rounded bg-[#30303a]/60"></span>
-                <span class="flex-1 rounded bg-lkPurple/90"></span>
-                <span class="flex-1 rounded bg-lkPurple/90"></span>
+              <div class="wave-bars">
+                <span class="wave-bar purple"></span>
+                <span class="wave-bar purple"></span>
+                <span class="wave-bar muted"></span>
+                <span class="wave-bar muted"></span>
+                <span class="wave-bar purple"></span>
+                <span class="wave-bar muted"></span>
+                <span class="wave-bar purple"></span>
+                <span class="wave-bar purple"></span>
               </div>
             </div>
-            <div class="rounded-xl border border-white/[0.08] bg-[#141418] p-4">
-              <div class="mb-2 flex justify-between text-xs sm:text-sm">
-                <span class="text-white/90">LiveKeeper 修復後</span>
-                <span class="font-semibold text-lkGreen">成功還原 100% 原音</span>
+            <div class="wave-card">
+              <div class="wave-meta">
+                <span>LiveKeeper 修復後</span>
+                <span class="text-green">成功還原 100% 原音</span>
               </div>
-              <div class="flex h-6 gap-1">
-                <span class="flex-1 rounded bg-lkPurple/90"></span>
-                <span class="flex-1 rounded bg-lkPurple/90"></span>
-                <span class="flex-1 rounded bg-lkGreen/90"></span>
-                <span class="flex-1 rounded bg-lkGreen/90"></span>
-                <span class="flex-1 rounded bg-lkPurple/90"></span>
-                <span class="flex-1 rounded bg-lkGreen/90"></span>
-                <span class="flex-1 rounded bg-lkPurple/90"></span>
-                <span class="flex-1 rounded bg-lkPurple/90"></span>
+              <div class="wave-bars">
+                <span class="wave-bar purple"></span>
+                <span class="wave-bar purple"></span>
+                <span class="wave-bar green"></span>
+                <span class="wave-bar green"></span>
+                <span class="wave-bar purple"></span>
+                <span class="wave-bar green"></span>
+                <span class="wave-bar purple"></span>
+                <span class="wave-bar purple"></span>
               </div>
             </div>
           </div>
@@ -474,94 +390,98 @@
     </section>
 
     <!-- 3-Step Workflow -->
-    <section id="workflow" class="pt-20 sm:pt-24">
-      <div class="mx-auto w-[min(100%-32px,1180px)]">
-        <div class="mx-auto mb-12 max-w-[680px] text-center">
-          <div class="mb-2.5 text-xs font-bold uppercase tracking-[0.12em] text-lkPurpleBright">How It Works</div>
-          <h2 class="text-3xl font-extrabold leading-tight tracking-tight text-white sm:text-4xl">三步驟，交給它安靜守護</h2>
+    <section id="workflow" class="section">
+      <div class="container">
+        <div class="section-head">
+          <div class="eyebrow">How It Works</div>
+          <h2>三步驟，交給它安靜守護</h2>
         </div>
 
-        <div class="grid grid-cols-1 gap-4 md:grid-cols-3">
-          <div class="rounded-[18px] border border-white/[0.08] bg-[#18181d]/80 p-7 backdrop-blur-md">
-            <div class="mb-4 grid h-9 w-9 place-items-center rounded-[10px] border border-lkPurple/45 bg-lkPurple/15 text-sm font-extrabold text-lkPurpleBright">01</div>
-            <h3 class="mb-2 text-lg font-bold text-white">輸入名字加入監看</h3>
-            <p class="text-[0.93rem] leading-relaxed text-lkMuted">打上中文、日文或英文頻道名稱，從即時推測選單點選，勾選「開台自動錄製」。</p>
+        <div class="steps-grid">
+          <div class="step-card">
+            <div class="step-num">01</div>
+            <h3>輸入名字加入監看</h3>
+            <p>打上中文、日文或英文頻道名稱，從即時推測選單點選，勾選「開台自動錄製」。</p>
           </div>
-          <div class="rounded-[18px] border border-white/[0.08] bg-[#18181d]/80 p-7 backdrop-blur-md">
-            <div class="mb-4 grid h-9 w-9 place-items-center rounded-[10px] border border-lkPurple/45 bg-lkPurple/15 text-sm font-extrabold text-lkPurpleBright">02</div>
-            <h3 class="mb-2 text-lg font-bold text-white">背景低調即時偵測</h3>
-            <p class="text-[0.93rem] leading-relaxed text-lkMuted">縮小到系統匣安靜常駐，每 15 秒批次查詢一次，一開台直接自動錄製，不跳確認框。</p>
+          <div class="step-card">
+            <div class="step-num">02</div>
+            <h3>背景低調即時偵測</h3>
+            <p>縮小到系統匣安靜常駐，每 15 秒批次查詢一次，一開台直接自動錄製，不跳確認框。</p>
           </div>
-          <div class="rounded-[18px] border border-white/[0.08] bg-[#18181d]/80 p-7 backdrop-blur-md">
-            <div class="mb-4 grid h-9 w-9 place-items-center rounded-[10px] border border-lkPurple/45 bg-lkPurple/15 text-sm font-extrabold text-lkPurpleBright">03</div>
-            <h3 class="mb-2 text-lg font-bold text-white">無損封裝自動歸檔</h3>
-            <p class="text-[0.93rem] leading-relaxed text-lkMuted">關台後自動使用 ffmpeg 無損合併為 MP4，依頻道資料夾整齊分類並清理暫存檔。</p>
+          <div class="step-card">
+            <div class="step-num">03</div>
+            <h3>無損封裝自動歸檔</h3>
+            <p>關台後自動使用 ffmpeg 無損合併為 MP4，依頻道資料夾整齊分類並清理暫存檔。</p>
           </div>
         </div>
       </div>
     </section>
 
     <!-- FAQ Accordion -->
-    <section id="faq" class="pt-20 sm:pt-24">
-      <div class="mx-auto w-[min(100%-32px,1180px)]">
-        <div class="mx-auto mb-12 max-w-[680px] text-center">
-          <div class="mb-2.5 text-xs font-bold uppercase tracking-[0.12em] text-lkPurpleBright">FAQ</div>
-          <h2 class="text-3xl font-extrabold leading-tight tracking-tight text-white sm:text-4xl">常見問題</h2>
+    <section id="faq" class="section">
+      <div class="container">
+        <div class="section-head">
+          <div class="eyebrow">FAQ</div>
+          <h2>常見問題</h2>
         </div>
 
-        <div class="mx-auto flex max-w-[820px] flex-col gap-3">
-          <div class="faq-item overflow-hidden rounded-xl border border-white/[0.08] bg-[#18181d]/80 backdrop-blur-md" data-open="false">
-            <button type="button" class="faq-btn flex w-full items-center justify-between gap-4 px-5 py-4 text-left text-base font-semibold text-white transition hover:bg-white/[0.02]">
+        <div class="faq-list">
+          <div class="faq-item" data-open="false">
+            <button type="button" class="faq-btn" aria-expanded="false">
               <span>需要登入 Twitch 帳號嗎？安全嗎？</span>
-              <span class="faq-plus shrink-0 text-xl font-normal text-lkPurpleBright transition-transform duration-200">+</span>
+              <span class="faq-plus" aria-hidden="true">+</span>
             </button>
             <div class="faq-answer">
-              <div class="overflow-hidden">
-                <p class="px-5 pb-5 text-[0.94rem] leading-relaxed text-lkMuted">
-                  不需要。所有公開頻道搜尋、直播狀態、公開 VOD 與即時串流錄製都使用公開 API，不蒐集帳密，也沒有任何背景遙測回傳。
-                </p>
+              <div class="faq-answer-inner">
+                <p>不需要。所有公開頻道搜尋、直播狀態、公開 VOD 與即時串流錄製都使用公開 API，不蒐集帳密，也沒有任何背景遙測回傳。</p>
               </div>
             </div>
           </div>
 
-          <div class="faq-item overflow-hidden rounded-xl border border-white/[0.08] bg-[#18181d]/80 backdrop-blur-md" data-open="false">
-            <button type="button" class="faq-btn flex w-full items-center justify-between gap-4 px-5 py-4 text-left text-base font-semibold text-white transition hover:bg-white/[0.02]">
+          <div class="faq-item" data-open="false">
+            <button type="button" class="faq-btn" aria-expanded="false">
+              <span>Windows 出現「已保護您的電腦 / 不明的發行者」怎麼辦？</span>
+              <span class="faq-plus" aria-hidden="true">+</span>
+            </button>
+            <div class="faq-answer">
+              <div class="faq-answer-inner">
+                <p>這是 Microsoft Defender SmartScreen 對「尚未購買付費程式碼簽章憑證」的免費開源軟體所顯示的標準提醒，不代表有病毒。您可以先比對下方公布的 <strong>SHA-256</strong> 驗證碼確認檔案未被竄改，再點選視窗中的「<strong>其他資訊 → 仍要執行</strong>」即可正常啟動。</p>
+              </div>
+            </div>
+          </div>
+
+          <div class="faq-item" data-open="false">
+            <button type="button" class="faq-btn" aria-expanded="false">
               <span>意外關機或停電後，正在錄的影片會壞掉嗎？</span>
-              <span class="faq-plus shrink-0 text-xl font-normal text-lkPurpleBright transition-transform duration-200">+</span>
+              <span class="faq-plus" aria-hidden="true">+</span>
             </button>
             <div class="faq-answer">
-              <div class="overflow-hidden">
-                <p class="px-5 pb-5 text-[0.94rem] leading-relaxed text-lkMuted">
-                  不會。每個分片都會完整寫完並核對後才改名，重新開啟程式會自動讀取暫存資訊、保留已下載片段並繼續補抓，無法連線時也能選擇「保留並合併」。
-                </p>
+              <div class="faq-answer-inner">
+                <p>不會。每個分片都會完整寫完並核對後才改名，重新開啟程式會自動讀取暫存資訊、保留已下載片段並繼續補抓，無法連線時也能選擇「保留並合併」。</p>
               </div>
             </div>
           </div>
 
-          <div class="faq-item overflow-hidden rounded-xl border border-white/[0.08] bg-[#18181d]/80 backdrop-blur-md" data-open="false">
-            <button type="button" class="faq-btn flex w-full items-center justify-between gap-4 px-5 py-4 text-left text-base font-semibold text-white transition hover:bg-white/[0.02]">
+          <div class="faq-item" data-open="false">
+            <button type="button" class="faq-btn" aria-expanded="false">
               <span>沒有開啟 VOD 的頻道可以從頭回抓嗎？</span>
-              <span class="faq-plus shrink-0 text-xl font-normal text-lkPurpleBright transition-transform duration-200">+</span>
+              <span class="faq-plus" aria-hidden="true">+</span>
             </button>
             <div class="faq-answer">
-              <div class="overflow-hidden">
-                <p class="px-5 pb-5 text-[0.94rem] leading-relaxed text-lkMuted">
-                  不行。沒開自動存檔時 Twitch 伺服器不會保留更早的歷史片段，軟體會自動改用即時串流從偵測到的當下往後錄到關台。
-                </p>
+              <div class="faq-answer-inner">
+                <p>不行。沒開自動存檔時 Twitch 伺服器不會保留更早的歷史片段，軟體會自動改用即時串流從偵測到的當下往後錄到關台。</p>
               </div>
             </div>
           </div>
 
-          <div class="faq-item overflow-hidden rounded-xl border border-white/[0.08] bg-[#18181d]/80 backdrop-blur-md" data-open="false">
-            <button type="button" class="faq-btn flex w-full items-center justify-between gap-4 px-5 py-4 text-left text-base font-semibold text-white transition hover:bg-white/[0.02]">
+          <div class="faq-item" data-open="false">
+            <button type="button" class="faq-btn" aria-expanded="false">
               <span>可以自己指定暫存檔與成品存放的硬碟嗎？</span>
-              <span class="faq-plus shrink-0 text-xl font-normal text-lkPurpleBright transition-transform duration-200">+</span>
+              <span class="faq-plus" aria-hidden="true">+</span>
             </button>
             <div class="faq-answer">
-              <div class="overflow-hidden">
-                <p class="px-5 pb-5 text-[0.94rem] leading-relaxed text-lkMuted">
-                  可以。主畫面下方提供「儲存位置…」與「暫存位置…」設定，也可以維持「自動」交由軟體優先挑選空間充足的 SSD。
-                </p>
+              <div class="faq-answer-inner">
+                <p>可以。主畫面下方提供「儲存位置…」與「暫存位置…」設定，也可以維持「自動」交由軟體優先挑選空間充足的 SSD。</p>
               </div>
             </div>
           </div>
@@ -569,100 +489,97 @@
       </div>
     </section>
 
-    <!-- Final Download CTA -->
-    <section id="download" class="mx-auto mt-20 w-[min(100%-32px,1180px)] sm:mt-24">
-      <div class="rounded-[26px] border border-lkPurple/45 bg-[#141419] px-6 py-14 text-center sm:px-10 sm:py-16" style="background-image: radial-gradient(ellipse 65% 80% at 50% 0%, rgba(145, 70, 255, 0.34), transparent 70%);">
-        <h2 class="text-2xl font-extrabold tracking-tight text-white sm:text-4xl">準備好把喜歡的直播完整留下來了嗎？</h2>
-        <p class="mx-auto mt-3.5 max-w-[560px] text-base text-lkMuted">
-          Windows 10 / 11 免安裝便攜版，解壓縮即可使用。設定檔與暫存目錄完全由你掌控。
-        </p>
-        <div class="mt-8 flex flex-wrap justify-center gap-3.5">
-          <a href="https://github.com/yuzon7/LiveKeeper/releases/download/v1.0.0/LiveKeeper-v1.0.0-win64.zip" id="download-link" class="inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-br from-[#9146ff] to-[#6d28d9] px-6 py-3.5 text-[0.95rem] font-semibold text-white shadow-[0_10px_30px_-8px_rgba(145,70,255,0.75)] transition-all hover:-translate-y-0.5 hover:shadow-[0_14px_36px_-6px_rgba(145,70,255,0.92)]">
+    <!-- Download CTA -->
+    <section id="download" class="container">
+      <div class="download-box">
+        <h2>準備好把喜歡的直播完整留下來了嗎？</h2>
+        <p>Windows 10 / 11 免安裝便攜版，解壓縮即可使用。設定檔與暫存目錄完全由你掌控。</p>
+        <div class="hero-cta">
+          <a href="https://github.com/yuzon7/LiveKeeper/releases/download/v1.0.1/LiveKeeper-v1.0.1-win64.zip" id="download-link" class="btn btn-primary" rel="noopener noreferrer">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
               <polyline points="7 10 12 15 17 10" />
               <line x1="12" y1="15" x2="12" y2="3" />
             </svg>
-            下載 LiveKeeper v1.0.0（Windows x64）
+            下載 LiveKeeper v1.0.1（Windows x64）
           </a>
-          <a href="#features" class="inline-flex items-center justify-center rounded-xl border border-white/10 bg-white/[0.04] px-6 py-3.5 text-[0.95rem] font-semibold text-white transition-all hover:-translate-y-0.5 hover:border-white/20 hover:bg-white/[0.08]">
-            檢視版本亮點
-          </a>
+          <a href="https://github.com/yuzon7/LiveKeeper/releases/tag/v1.0.1" class="btn btn-ghost" target="_blank" rel="noopener noreferrer">檢視版本更新紀錄</a>
         </div>
-        <div class="mx-auto mt-6 max-w-[620px] rounded-xl border border-white/[0.08] bg-[#0e0e12] px-4 py-3 text-left text-xs text-lkMuted">
-          <div class="flex justify-between gap-4 py-1"><span>檔案</span><span class="font-semibold text-white">LiveKeeper-v1.0.0-win64.zip · 42.9 MB</span></div>
-          <div class="flex justify-between gap-4 py-1"><span>支援系統</span><span class="font-semibold text-white">Windows 10 / 11 (64-bit)</span></div>
-          <div class="flex justify-between gap-4 py-1"><span>內含</span><span class="font-semibold text-lkGreen">LiveKeeper.exe + FFmpeg，免安裝</span></div>
-          <div class="flex flex-col gap-1 py-1 sm:flex-row sm:justify-between sm:gap-4"><span class="shrink-0">SHA-256</span><code id="zip-sha256" class="break-all font-mono text-[0.7rem] text-white/80">42B2EC1F700783FFB5051997F15673AC23C2F6ED2AB5763BCBC74187BB049A7C</code></div>
+        <div class="hash-card">
+          <div class="hash-row"><span>檔案</span><strong class="text-white" id="zip-info">LiveKeeper-v1.0.1-win64.zip · 42.9 MB</strong></div>
+          <div class="hash-row"><span>支援系統</span><strong class="text-white">Windows 10 / 11 (64-bit)</strong></div>
+          <div class="hash-row"><span>內含元件</span><strong class="text-green">LiveKeeper.exe + FFmpeg，免安裝</strong></div>
+          <div class="hash-row"><span>SHA-256</span><code id="zip-sha256">85193B6D877145354F7F83FF5E2BC432206FE940AE73CA79FC9F6B2FA64103A0</code></div>
         </div>
       </div>
     </section>
 
     <!-- Feedback / Bug Report Section -->
-    <section id="feedback" class="pt-20 sm:pt-24">
-      <div class="mx-auto w-[min(100%-32px,1180px)]">
-        <div class="mx-auto mb-10 max-w-[680px] text-center">
-          <div class="mb-2.5 text-xs font-bold uppercase tracking-[0.12em] text-lkPurpleBright">Feedback</div>
-          <h2 class="text-3xl font-extrabold leading-tight tracking-tight text-white sm:text-4xl">問題回報與功能許願</h2>
-          <p class="mt-3.5 text-base text-lkMuted">遇到異常、無法錄製或有好點子嗎？填寫下方表單，送出後會自動開啟 GitHub Issue 頁面（需登入 GitHub）。</p>
+    <section id="feedback" class="section">
+      <div class="container">
+        <div class="section-head">
+          <div class="eyebrow">Feedback</div>
+          <h2>問題回報與功能許願</h2>
+          <p>遇到異常、無法錄製或有好點子嗎？填寫下方表單，送出後會自動開啟 GitHub Issue 頁面（需登入 GitHub）。</p>
         </div>
 
-        <form id="feedback-form" class="mx-auto max-w-[760px] rounded-[22px] border border-white/[0.08] bg-[#18181d]/85 p-6 backdrop-blur-md sm:p-8">
-          <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <label class="block">
-              <span class="mb-1.5 block text-xs font-semibold text-lkMuted">回報類型</span>
-              <select id="fb-type" class="w-full rounded-xl border border-white/10 bg-[#0e0e12] px-3.5 py-2.5 text-sm text-white outline-none transition focus:border-lkPurple">
+        <form id="feedback-form" class="feedback-card" novalidate>
+          <div class="form-grid">
+            <label class="field">
+              <span class="field-label">回報類型</span>
+              <select id="fb-type" class="control">
                 <option value="bug">軟體錯誤 / Bug</option>
                 <option value="feature">功能建議</option>
                 <option value="other">其他問題</option>
               </select>
             </label>
-            <label class="block">
-              <span class="mb-1.5 block text-xs font-semibold text-lkMuted">軟體版本</span>
-              <input id="fb-version" type="text" value="v1.0.0" placeholder="例如 v1.0.0" class="w-full rounded-xl border border-white/10 bg-[#0e0e12] px-3.5 py-2.5 text-sm text-white outline-none transition focus:border-lkPurple" />
+            <label class="field">
+              <span class="field-label">軟體版本</span>
+              <input id="fb-version" type="text" maxlength="32" value="v1.0.1" placeholder="例如 v1.0.1" class="control" />
             </label>
           </div>
 
-          <label class="mt-4 block">
-            <span class="mb-1.5 block text-xs font-semibold text-lkMuted">問題摘要 *</span>
-            <input id="fb-title" type="text" required maxlength="120" placeholder="例如：重開機後某個 VOD 沒有自動續傳" class="w-full rounded-xl border border-white/10 bg-[#0e0e12] px-3.5 py-2.5 text-sm text-white outline-none transition focus:border-lkPurple" />
+          <label class="field">
+            <span class="field-label"><span>問題摘要 *</span><span id="fb-title-count" class="char-count">0 / 120</span></span>
+            <input id="fb-title" type="text" required maxlength="120" placeholder="例如：重開機後某個 VOD 沒有自動續傳" class="control" />
           </label>
 
-          <label class="mt-4 block">
-            <span class="mb-1.5 block text-xs font-semibold text-lkMuted">詳細說明 / 錯誤訊息（可貼上 error.log） *</span>
-            <textarea id="fb-body" required rows="5" placeholder="請描述發生步驟、頻道狀況或相關錯誤訊息…" class="w-full resize-y rounded-xl border border-white/10 bg-[#0e0e12] px-3.5 py-2.5 text-sm text-white outline-none transition focus:border-lkPurple"></textarea>
+          <label class="field">
+            <span class="field-label"><span>詳細說明 / 錯誤訊息（可貼上 error.log 片段） *</span><span id="fb-body-count" class="char-count">0 / 4000</span></span>
+            <textarea id="fb-body" required maxlength="4000" rows="5" placeholder="請描述發生步驟、頻道狀況或相關錯誤訊息…" class="control"></textarea>
           </label>
 
-          <div class="mt-5 flex flex-wrap items-center justify-between gap-3">
-            <span class="text-xs text-lkMuted">送出後將前往 github.com/yuzon7/LiveKeeper/issues</span>
-            <button type="submit" class="inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-br from-[#9146ff] to-[#6d28d9] px-5 py-2.5 text-sm font-semibold text-white shadow-[0_10px_28px_-8px_rgba(145,70,255,0.7)] transition hover:-translate-y-0.5 hover:brightness-110">
-              送出回報到 GitHub
-            </button>
+          <div class="form-actions">
+            <span class="text-muted">送出後將前往 github.com/yuzon7/LiveKeeper/issues</span>
+            <button type="submit" id="fb-submit" class="btn btn-primary btn-sm">送出回報到 GitHub</button>
           </div>
+          <div id="fb-status" class="form-status" role="status" aria-live="polite"></div>
         </form>
       </div>
     </section>
 
     <!-- Donate / Support Section -->
-    <section id="donate" class="pt-20 sm:pt-24">
-      <div class="mx-auto w-[min(100%-32px,1180px)]">
-        <div class="mx-auto max-w-[760px] rounded-[24px] border border-lkPurple/35 bg-[#141419]/90 p-7 text-center backdrop-blur-md sm:p-10" style="background-image: radial-gradient(ellipse 70% 80% at 50% 0%, rgba(145, 70, 255, 0.2), transparent 72%);">
-          <div class="mb-2.5 text-xs font-bold uppercase tracking-[0.12em] text-lkPurpleBright">Support</div>
-          <h2 class="text-2xl font-extrabold tracking-tight text-white sm:text-3xl">喜歡 LiveKeeper？請我喝杯咖啡</h2>
-          <p class="mx-auto mt-3 max-w-[540px] text-sm leading-relaxed text-lkMuted sm:text-base">
-            LiveKeeper 完全免費、無廣告。如果這個小工具幫你留住了重要的直播原音，歡迎透過 USDT 贊助支持持續開發與維護。
-          </p>
+    <section id="donate" class="section">
+      <div class="container">
+        <div class="donate-card">
+          <div class="eyebrow">Support</div>
+          <h2>喜歡 LiveKeeper？請我喝杯咖啡</h2>
+          <p>LiveKeeper 完全免費、無廣告。如果這個小工具幫你留住了重要的直播原音，歡迎透過 USDT 贊助支持持續開發與維護。</p>
 
-          <div class="mx-auto mt-6 max-w-[580px] rounded-2xl border border-white/[0.08] bg-[#0e0e12] p-5 text-left">
-            <div class="mb-2 flex items-center justify-between gap-2 text-xs">
-              <span class="font-bold text-lkGreen">USDT · BEP-20（BNB Smart Chain）</span>
-              <span class="rounded-full border border-amber-400/30 bg-amber-400/10 px-2.5 py-0.5 text-[0.7rem] font-semibold text-amber-300">請勿使用 ERC-20 / TRC-20</span>
+          <div class="donate-box">
+            <div class="qr-frame">
+              <img src="usdt-bep20.svg" alt="BEP-20 USDT 贊助收款 QR Code" width="120" height="120" loading="lazy" />
             </div>
-            <div class="flex flex-col gap-3 sm:flex-row sm:items-center">
-              <code id="usdt-address" class="flex-1 break-all rounded-xl border border-white/[0.08] bg-[#18181d] px-3.5 py-2.5 font-mono text-xs text-white sm:text-[0.82rem]">0x5ef8a29676e977e80b035e4faccb16804a79fde0</code>
-              <button type="button" id="copy-usdt" class="shrink-0 rounded-xl bg-gradient-to-br from-[#9146ff] to-[#6d28d9] px-4 py-2.5 text-sm font-semibold text-white transition hover:brightness-110">
-                複製地址
-              </button>
+            <div class="donate-details">
+              <div class="donate-header">
+                <span class="network-label">USDT · BEP-20（BNB Smart Chain）</span>
+                <span class="network-warn">請勿使用 ERC-20 / TRC-20</span>
+              </div>
+              <div class="address-row">
+                <code id="usdt-address" class="address-code">0x5ef8a29676e977e80b035e4faccb16804a79fde0</code>
+                <button type="button" id="copy-usdt" class="btn btn-primary btn-sm">複製地址</button>
+              </div>
+              <div id="copy-feedback" class="copy-feedback" role="status" aria-live="polite"></div>
             </div>
           </div>
         </div>
@@ -671,10 +588,10 @@
   </main>
 
   <!-- Footer -->
-  <footer class="relative z-10 mt-20 border-t border-white/[0.08] py-9 text-sm text-lkMuted">
-    <div class="mx-auto flex w-[min(100%-32px,1180px)] flex-wrap items-center justify-between gap-4">
-      <div class="inline-flex items-center gap-2.5 text-base font-extrabold text-white">
-        <svg viewBox="0 0 64 64" class="h-7 w-7" aria-hidden="true">
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div class="brand" style="font-size:1rem">
+        <svg viewBox="0 0 64 64" width="28" height="28" aria-hidden="true">
           <rect x="2" y="2" width="60" height="60" rx="15" fill="#1e1e24" stroke="rgba(255,255,255,0.14)" stroke-width="1.5" />
           <circle cx="49.5" cy="14.5" r="4.3" fill="#ff2d2d" />
           <path d="M40 27.5 L51.5 21.5 C53 20.7 54.5 21.8 54.5 23.5 L54.5 40.5 C54.5 42.2 53 43.3 51.5 42.5 L40 36.5 Z" fill="#7c2ae8" />
@@ -683,6 +600,13 @@
         </svg>
         <span>LiveKeeper</span>
       </div>
+      <div class="footer-links">
+        <a href="#features">核心功能</a>
+        <a href="#faq">常見問題</a>
+        <a href="#feedback">問題回報</a>
+        <a href="#donate">贊助支持</a>
+        <a href="https://github.com/yuzon7/LiveKeeper" target="_blank" rel="noopener noreferrer">GitHub</a>
+      </div>
       <div>© 2026 LiveKeeper · 僅供個人合法備份與觀看使用</div>
     </div>
   </footer>
@@ -690,155 +614,245 @@
   <!-- Interactive Scripts -->
   <script>
     (function () {
-      try {
-        // 1. Audio Recovery Mode Switcher
-        const modes = {
-          vod: {
-            title: '從開台第一秒補抓，並修復消音片段',
-            desc: '頻道開啟 VOD 自動存檔時，就算你中途才開程式，LiveKeeper 也會自動回抓整場直播的開頭片段，並在封裝前輸出完整的消音修復報告。',
-            topMeta: ['原始清單（標記消音）', '3 片消音'],
-            botMeta: ['LiveKeeper 修復後', '成功還原 100% 原音'],
-            topBars: ['bg-lkPurple/90', 'bg-lkPurple/90', 'bg-[#30303a]/60', 'bg-[#30303a]/60', 'bg-lkPurple/90', 'bg-[#30303a]/60', 'bg-lkPurple/90', 'bg-lkPurple/90'],
-            botBars: ['bg-lkPurple/90', 'bg-lkPurple/90', 'bg-lkGreen/90', 'bg-lkGreen/90', 'bg-lkPurple/90', 'bg-lkGreen/90', 'bg-lkPurple/90', 'bg-lkPurple/90']
-          },
-          live: {
-            title: '無 VOD 也能即時開錄，不再錯過直播',
-            desc: '遇到關閉存檔的頻道時，會自動改走即時 HLS 串流從偵測到的當下往後錄製，並以 15 秒間隔偵測減少開台銜接延遲。',
-            topMeta: ['頻道狀態', '無 VOD 自動存檔'],
-            botMeta: ['LiveKeeper 即時串流', '從當下持續錄到關台'],
-            topBars: ['bg-[#30303a]/60', 'bg-[#30303a]/60', 'bg-[#30303a]/60', 'bg-lkPurple/90', 'bg-lkPurple/90', 'bg-lkPurple/90', 'bg-lkPurple/90', 'bg-lkPurple/90'],
-            botBars: ['bg-[#30303a]/60', 'bg-[#30303a]/60', 'bg-[#30303a]/60', 'bg-lkGreen/90', 'bg-lkGreen/90', 'bg-lkGreen/90', 'bg-lkGreen/90', 'bg-lkGreen/90']
-          }
+      'use strict';
+
+      // 1. Mobile Navigation Drawer
+      const menuBtn = document.getElementById('mobile-menu-btn');
+      const mobileNav = document.getElementById('mobile-nav');
+      if (menuBtn && mobileNav) {
+        const setMenu = (open) => {
+          mobileNav.classList.toggle('open', open);
+          menuBtn.setAttribute('aria-expanded', String(open));
         };
-
-        const modeTabs = document.querySelectorAll('.mode-tab');
-        const modeTitle = document.getElementById('mode-title');
-        const modeDesc = document.getElementById('mode-desc');
-        const waveList = document.getElementById('wave-list');
-
-        modeTabs.forEach((btn) => {
-          btn.addEventListener('click', () => {
-            modeTabs.forEach((b) => {
-              b.classList.remove('bg-lkPurple', 'text-white', 'shadow-[0_6px_18px_-6px_rgba(145,70,255,0.85)]');
-              b.classList.add('text-lkMuted');
-            });
-            btn.classList.add('bg-lkPurple', 'text-white', 'shadow-[0_6px_18px_-6px_rgba(145,70,255,0.85)]');
-            btn.classList.remove('text-lkMuted');
-
-            const m = modes[btn.dataset.mode];
-            if (!m) return;
-            modeTitle.textContent = m.title;
-            modeDesc.textContent = m.desc;
-            waveList.innerHTML = `
-              <div class="rounded-xl border border-white/[0.08] bg-[#141418] p-4">
-                <div class="mb-2 flex justify-between text-xs sm:text-sm">
-                  <span class="text-white/90">${m.topMeta[0]}</span>
-                  <span class="text-lkMuted">${m.topMeta[1]}</span>
-                </div>
-                <div class="flex h-6 gap-1">
-                  ${m.topBars.map((cls) => `<span class="flex-1 rounded ${cls} transition-colors duration-300"></span>`).join('')}
-                </div>
-              </div>
-              <div class="rounded-xl border border-white/[0.08] bg-[#141418] p-4">
-                <div class="mb-2 flex justify-between text-xs sm:text-sm">
-                  <span class="text-white/90">${m.botMeta[0]}</span>
-                  <span class="font-semibold text-lkGreen">${m.botMeta[1]}</span>
-                </div>
-                <div class="flex h-6 gap-1">
-                  ${m.botBars.map((cls) => `<span class="flex-1 rounded ${cls} transition-colors duration-300"></span>`).join('')}
-                </div>
-              </div>
-            `;
-          });
+        menuBtn.addEventListener('click', () => setMenu(!mobileNav.classList.contains('open')));
+        mobileNav.querySelectorAll('a').forEach((link) => {
+          link.addEventListener('click', () => setMenu(false));
         });
+      }
 
-        // 2. Interactive Mockup Row Selection & Checkboxes
-        const channelRows = document.querySelectorAll('.mock-channel-row');
-        channelRows.forEach((row) => {
-          row.addEventListener('click', (e) => {
-            if (e.target.closest('.mock-toggle')) return;
-            channelRows.forEach((r) => r.classList.remove('bg-lkPurple/15'));
-            row.classList.add('bg-lkPurple/15');
-          });
-        });
-
-        document.querySelectorAll('.mock-toggle').forEach((btn) => {
-          btn.addEventListener('click', (e) => {
-            e.stopPropagation();
-            const isChecked = btn.dataset.checked === 'true';
-            btn.dataset.checked = String(!isChecked);
-            btn.textContent = isChecked ? '☐' : '☑';
-            btn.classList.toggle('text-lkPurpleBright', !isChecked);
-            btn.classList.toggle('text-[#52525e]', isChecked);
-          });
-        });
-
-        // 3. FAQ Accordion
-        document.querySelectorAll('.faq-btn').forEach((btn) => {
-          btn.addEventListener('click', () => {
-            const item = btn.closest('.faq-item');
-            const isOpen = item.getAttribute('data-open') === 'true';
-            item.setAttribute('data-open', String(!isOpen));
-          });
-        });
-
-        // 4. Auto-fill app version from EXE link (?v=...)
-        const params = new URLSearchParams(window.location.search);
-        const verParam = params.get('v');
-        const verInput = document.getElementById('fb-version');
-        if (verParam && verInput) {
-          verInput.value = verParam.startsWith('v') ? verParam : 'v' + verParam;
+      // 2. Audio Recovery Mode Switcher (with aria-selected)
+      const modes = {
+        vod: {
+          title: '從開台第一秒補抓，並修復消音片段',
+          desc: '頻道開啟 VOD 自動存檔時，就算你中途才開程式，LiveKeeper 也會自動回抓整場直播的開頭片段，並在封裝前輸出完整的消音修復報告。',
+          topMeta: ['原始清單（標記消音）', '3 片消音'],
+          botMeta: ['LiveKeeper 修復後', '成功還原 100% 原音'],
+          topBars: ['purple', 'purple', 'muted', 'muted', 'purple', 'muted', 'purple', 'purple'],
+          botBars: ['purple', 'purple', 'green', 'green', 'purple', 'green', 'purple', 'purple']
+        },
+        live: {
+          title: '無 VOD 也能即時開錄，不再錯過直播',
+          desc: '遇到關閉存檔的頻道時，會自動改走即時 HLS 串流從偵測到的當下往後錄製，並以 15 秒間隔偵測減少開台銜接延遲。',
+          topMeta: ['頻道狀態', '無 VOD 自動存檔'],
+          botMeta: ['LiveKeeper 即時串流', '從當下持續錄到關台'],
+          topBars: ['muted', 'muted', 'muted', 'purple', 'purple', 'purple', 'purple', 'purple'],
+          botBars: ['muted', 'muted', 'muted', 'green', 'green', 'green', 'green', 'green']
         }
+      };
 
-        // 5. Feedback form -> pre-filled GitHub Issue
-        const fbForm = document.getElementById('feedback-form');
-        if (fbForm) {
-          fbForm.addEventListener('submit', (e) => {
-            e.preventDefault();
-            const type = document.getElementById('fb-type').value;
-            const version = (document.getElementById('fb-version').value || 'v1.0.0').trim();
-            const title = document.getElementById('fb-title').value.trim();
-            const body = document.getElementById('fb-body').value.trim();
-            const typeLabels = { bug: '[Bug]', feature: '[建議]', other: '[問題]' };
-            const ghTitle = `${typeLabels[type] || '[回報]'} ${title}`;
-            const ghBody = [
-              `### 軟體版本`,
-              version,
-              ``,
-              `### 問題說明 / 步驟`,
-              body,
-              ``,
-              `### 系統環境`,
-              navigator.userAgent
-            ].join('\n');
-            const url = `https://github.com/yuzon7/LiveKeeper/issues/new?title=${encodeURIComponent(ghTitle)}&body=${encodeURIComponent(ghBody)}`;
-            window.open(url, '_blank', 'noopener,noreferrer');
+      const modeTabs = document.querySelectorAll('.mode-tab');
+      const modeTitle = document.getElementById('mode-title');
+      const modeDesc = document.getElementById('mode-desc');
+      const waveList = document.getElementById('wave-list');
+
+      modeTabs.forEach((btn) => {
+        btn.addEventListener('click', () => {
+          modeTabs.forEach((b) => {
+            b.classList.remove('active');
+            b.setAttribute('aria-selected', 'false');
           });
-        }
+          btn.classList.add('active');
+          btn.setAttribute('aria-selected', 'true');
 
-        // 6. Copy BEP-20 USDT address
-        const copyBtn = document.getElementById('copy-usdt');
-        const addrEl = document.getElementById('usdt-address');
-        if (copyBtn && addrEl) {
-          copyBtn.addEventListener('click', async () => {
-            const addr = addrEl.textContent.trim();
+          const m = modes[btn.dataset.mode];
+          if (!m || !modeTitle || !modeDesc || !waveList) return;
+          modeTitle.textContent = m.title;
+          modeDesc.textContent = m.desc;
+          waveList.innerHTML =
+            '<div class="wave-card">' +
+              '<div class="wave-meta"><span>' + m.topMeta[0] + '</span><span class="text-muted">' + m.topMeta[1] + '</span></div>' +
+              '<div class="wave-bars">' + m.topBars.map((c) => '<span class="wave-bar ' + c + '"></span>').join('') + '</div>' +
+            '</div>' +
+            '<div class="wave-card">' +
+              '<div class="wave-meta"><span>' + m.botMeta[0] + '</span><span class="text-green">' + m.botMeta[1] + '</span></div>' +
+              '<div class="wave-bars">' + m.botBars.map((c) => '<span class="wave-bar ' + c + '"></span>').join('') + '</div>' +
+            '</div>';
+        });
+      });
+
+      // 3. Interactive Mockup Row Selection & Checkboxes
+      const channelRows = document.querySelectorAll('.mock-row.selectable');
+      channelRows.forEach((row) => {
+        row.addEventListener('click', (e) => {
+          if (e.target.closest('.mock-toggle')) return;
+          channelRows.forEach((r) => r.classList.remove('selected'));
+          row.classList.add('selected');
+        });
+      });
+
+      document.querySelectorAll('.mock-toggle').forEach((btn) => {
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          const next = btn.dataset.checked !== 'true';
+          btn.dataset.checked = String(next);
+          btn.setAttribute('aria-pressed', String(next));
+          btn.textContent = next ? '☑' : '☐';
+          btn.classList.toggle('checked', next);
+        });
+      });
+
+      // 4. FAQ Accordion (with aria-expanded)
+      document.querySelectorAll('.faq-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const item = btn.closest('.faq-item');
+          const next = item.getAttribute('data-open') !== 'true';
+          item.setAttribute('data-open', String(next));
+          btn.setAttribute('aria-expanded', String(next));
+        });
+      });
+
+      // 5. Auto-fill app version from EXE link (?v=...)
+      const params = new URLSearchParams(window.location.search);
+      const verParam = params.get('v');
+      const verInput = document.getElementById('fb-version');
+      if (verParam && verInput) {
+        const clean = verParam.trim().slice(0, 32);
+        verInput.value = clean.startsWith('v') ? clean : 'v' + clean;
+      }
+
+      // 6. Feedback form validation, char counter, lock & popup fallback
+      const fbForm = document.getElementById('feedback-form');
+      const fbTitle = document.getElementById('fb-title');
+      const fbBody = document.getElementById('fb-body');
+      const fbTitleCount = document.getElementById('fb-title-count');
+      const fbBodyCount = document.getElementById('fb-body-count');
+      const fbSubmit = document.getElementById('fb-submit');
+      const fbStatus = document.getElementById('fb-status');
+
+      const updateCount = (el, counter, max) => {
+        if (el && counter) counter.textContent = el.value.length + ' / ' + max;
+      };
+      if (fbTitle) fbTitle.addEventListener('input', () => updateCount(fbTitle, fbTitleCount, 120));
+      if (fbBody) fbBody.addEventListener('input', () => updateCount(fbBody, fbBodyCount, 4000));
+
+      const showStatus = (kind, html) => {
+        if (!fbStatus) return;
+        fbStatus.className = 'form-status show ' + kind;
+        fbStatus.innerHTML = html;
+      };
+
+      const escapeAttr = (str) => str.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+      let submitting = false;
+      if (fbForm) {
+        fbForm.addEventListener('submit', (e) => {
+          e.preventDefault();
+          if (submitting) return;
+          const type = document.getElementById('fb-type').value;
+          const version = (verInput ? verInput.value : 'v1.0.1').trim().slice(0, 32) || 'v1.0.1';
+          const title = (fbTitle ? fbTitle.value : '').trim();
+          const body = (fbBody ? fbBody.value : '').trim();
+
+          if (!title) {
+            showStatus('err', '請填寫「問題摘要」（不能只輸入空白）。');
+            if (fbTitle) fbTitle.focus();
+            return;
+          }
+          if (!body) {
+            showStatus('err', '請填寫「詳細說明 / 錯誤訊息」（不能只輸入空白）。');
+            if (fbBody) fbBody.focus();
+            return;
+          }
+
+          submitting = true;
+          const originalText = fbSubmit.textContent;
+          fbSubmit.disabled = true;
+          fbSubmit.textContent = '開啟回報頁中…';
+
+          const typeLabels = { bug: '[Bug]', feature: '[建議]', other: '[問題]' };
+          const ghTitle = (typeLabels[type] || '[回報]') + ' ' + title;
+          const ghBody = [
+            '### 軟體版本',
+            version,
+            '',
+            '### 問題說明 / 步驟',
+            body.slice(0, 4000),
+            '',
+            '### 系統環境',
+            navigator.userAgent
+          ].join('\n');
+
+          const url = 'https://github.com/yuzon7/LiveKeeper/issues/new?title=' +
+            encodeURIComponent(ghTitle) + '&body=' + encodeURIComponent(ghBody);
+
+          const win = window.open(url, '_blank', 'noopener,noreferrer');
+          const safeUrl = escapeAttr(url);
+          if (win) {
+            showStatus('ok', '已為您開啟 GitHub 回報頁面，請於新分頁點擊 Submit 完成送出。<a href="' + safeUrl + '" target="_blank" rel="noopener noreferrer">若未看到新分頁請點此</a>');
+          } else {
+            showStatus('warn', '瀏覽器似乎攔截了彈出視窗。<a href="' + safeUrl + '" target="_blank" rel="noopener noreferrer">點此手動開啟 GitHub 回報頁面</a>');
+          }
+
+          setTimeout(() => {
+            submitting = false;
+            fbSubmit.disabled = false;
+            fbSubmit.textContent = originalText;
+          }, 2000);
+        });
+      }
+
+      // 7. Copy BEP-20 USDT address (accurate success/failure feedback)
+      const copyBtn = document.getElementById('copy-usdt');
+      const addrEl = document.getElementById('usdt-address');
+      const copyFeedback = document.getElementById('copy-feedback');
+      let copyTimer = null;
+
+      if (copyBtn && addrEl) {
+        copyBtn.addEventListener('click', async () => {
+          const addr = addrEl.textContent.trim();
+          let copied = false;
+          if (navigator.clipboard && navigator.clipboard.writeText) {
             try {
               await navigator.clipboard.writeText(addr);
+              copied = true;
             } catch {
+              copied = false;
+            }
+          }
+          if (!copied) {
+            try {
               const tmp = document.createElement('textarea');
               tmp.value = addr;
+              tmp.setAttribute('readonly', '');
+              tmp.style.position = 'fixed';
+              tmp.style.opacity = '0';
               document.body.appendChild(tmp);
               tmp.select();
-              document.execCommand('copy');
+              copied = Boolean(document.execCommand('copy'));
               tmp.remove();
+            } catch {
+              copied = false;
             }
-            const original = copyBtn.textContent;
+          }
+
+          clearTimeout(copyTimer);
+          const original = '複製地址';
+          if (copied) {
             copyBtn.textContent = '已複製 ✓';
-            setTimeout(() => { copyBtn.textContent = original; }, 2000);
-          });
-        }
-      } catch (err) {
-        console.error('LiveKeeper UI initialization error:', err);
+            if (copyFeedback) copyFeedback.textContent = '';
+          } else {
+            copyBtn.textContent = '複製失敗';
+            if (copyFeedback) copyFeedback.textContent = '複製失敗，請手動選取上方地址複製。';
+            try {
+              const range = document.createRange();
+              range.selectNodeContents(addrEl);
+              const sel = window.getSelection();
+              sel.removeAllRanges();
+              sel.addRange(range);
+            } catch { /* ignore */ }
+          }
+          copyTimer = setTimeout(() => { copyBtn.textContent = original; }, 2200);
+        });
       }
     })();
   </script>

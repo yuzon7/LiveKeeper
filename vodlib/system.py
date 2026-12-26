@@ -1,6 +1,7 @@
 """Windows 整合: 遊戲偵測、低優先權、防睡眠、限速與開機啟動。"""
 import ctypes
 import os
+import subprocess
 import sys
 import threading
 import time
@@ -21,6 +22,7 @@ _user.GetClassNameW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
 
 RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
 RUN_NAME = "TwitchVodRecorder"
+TASK_NAME = "LiveKeeper"
 
 
 class _MonitorInfo(ctypes.Structure):
@@ -120,7 +122,43 @@ def _start_command():
     return f'"{python}" "{os.path.join(folder, "main.py")}" --tray'
 
 
+def _is_admin():
+    try:
+        return bool(ctypes.windll.shell32.IsUserAnAdmin())
+    except OSError:
+        return False
+
+
+def _use_scheduled_task():
+    return getattr(sys, "frozen", False) or _is_admin()
+
+
+def _run_schtasks(*args):
+    return subprocess.run(
+        ["schtasks", *args],
+        capture_output=True,
+        text=True,
+        creationflags=subprocess.CREATE_NO_WINDOW,
+    )
+
+
+def _clear_run_key():
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY, 0, winreg.KEY_SET_VALUE) as key:
+            winreg.DeleteValue(key, RUN_NAME)
+    except OSError:
+        pass
+
+
 def autostart_enabled():
+    if _use_scheduled_task():
+        res = _run_schtasks("/Query", "/TN", TASK_NAME, "/XML")
+        if res.returncode != 0:
+            return False
+        xml = res.stdout or ""
+        target = sys.executable if getattr(sys, "frozen", False) else os.path.join(
+            os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "main.py")
+        return "--tray" in xml and target.lower() in xml.lower()
     try:
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY) as key:
             return winreg.QueryValueEx(key, RUN_NAME)[0] == _start_command()
@@ -129,6 +167,17 @@ def autostart_enabled():
 
 
 def set_autostart(enabled):
+    if _use_scheduled_task():
+        _clear_run_key()
+        if enabled:
+            res = _run_schtasks("/Create", "/TN", TASK_NAME, "/TR", _start_command(), "/SC", "ONLOGON", "/RL", "HIGHEST", "/F")
+            if res.returncode != 0:
+                raise OSError((res.stderr or res.stdout or "schtasks failed").strip())
+        else:
+            res = _run_schtasks("/Delete", "/TN", TASK_NAME, "/F")
+            if res.returncode != 0 and autostart_enabled():
+                raise OSError((res.stderr or res.stdout or "schtasks failed").strip())
+        return
     with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY, 0, winreg.KEY_SET_VALUE) as key:
         if enabled:
             winreg.SetValueEx(key, RUN_NAME, 0, winreg.REG_SZ, _start_command())

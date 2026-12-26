@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://yuzon7.github.io/LiveKeeper/sitemap.xml

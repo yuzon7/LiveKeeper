@@ -1,6 +1,8 @@
 """系統匣圖示與通知 (直接使用 Win32 API，不需額外套件)。"""
 import ctypes
+import os
 import queue
+import sys
 import threading
 from ctypes import wintypes
 
@@ -37,6 +39,8 @@ _user.CreateWindowExW.argtypes = [wintypes.DWORD, wintypes.LPCWSTR, wintypes.LPC
 _user.PostMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
 _user.LoadIconW.restype = wintypes.HICON
 _user.LoadIconW.argtypes = [wintypes.HINSTANCE, wintypes.LPVOID]
+_user.LoadImageW.restype = wintypes.HICON
+_user.LoadImageW.argtypes = [wintypes.HINSTANCE, wintypes.LPCWSTR, wintypes.UINT, ctypes.c_int, ctypes.c_int, wintypes.UINT]
 _user.CreatePopupMenu.restype = wintypes.HMENU
 _user.AppendMenuW.argtypes = [wintypes.HMENU, wintypes.UINT, ctypes.c_size_t, wintypes.LPCWSTR]
 _user.TrackPopupMenu.argtypes = [wintypes.HMENU, wintypes.UINT, *[ctypes.c_int] * 3, wintypes.HWND, wintypes.LPVOID]
@@ -45,6 +49,24 @@ _user.SetForegroundWindow.argtypes = [wintypes.HWND]
 _shell.Shell_NotifyIconW.argtypes = [wintypes.DWORD, ctypes.POINTER(_IconData)]
 _shell.ExtractIconW.restype = wintypes.HICON
 _shell.ExtractIconW.argtypes = [wintypes.HINSTANCE, wintypes.LPCWSTR, wintypes.UINT]
+
+
+def _load_icon(instance):
+    """優先載入 LiveKeeper 專屬圖示，失敗才退回系統圖示。"""
+    if getattr(sys, "frozen", False):
+        icon = _shell.ExtractIconW(instance, sys.executable, 0)
+        if icon and icon > 1:
+            return icon
+    bases = [getattr(sys, "_MEIPASS", None), os.path.dirname(os.path.dirname(os.path.abspath(__file__)))]
+    for base in bases:
+        if not base:
+            continue
+        path = os.path.join(base, "ico", "TwitchVodRecorder.ico")
+        if os.path.isfile(path):
+            icon = _user.LoadImageW(None, path, 1, 0, 0, 0x00000010 | 0x00000040)
+            if icon:
+                return icon
+    return _shell.ExtractIconW(instance, r"C:\Windows\System32\imageres.dll", 18) or _user.LoadIconW(None, 32512)
 
 
 class Tray:
@@ -88,7 +110,7 @@ class Tray:
         cls = _WndClass(proc=self._proc, instance=instance, name="TwitchVodTray")
         _user.RegisterClassW(ctypes.byref(cls))
         self._taskbar_created = _user.RegisterWindowMessageW("TaskbarCreated")
-        self._icon = _shell.ExtractIconW(instance, r"C:\Windows\System32\imageres.dll", 18) or _user.LoadIconW(None, 32512)
+        self._icon = _load_icon(instance)
         self._window = _user.CreateWindowExW(0, "TwitchVodTray", "", 0, 0, 0, 0, 0, None, None, instance, None)
         self.visible = bool(_shell.Shell_NotifyIconW(0, ctypes.byref(self._data(7))))
         self._ready.set()
