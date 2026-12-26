@@ -1,0 +1,25 @@
+FFmpeg License & Third-Party Notice
+===================================
+
+LiveKeeper bundles an unmodified Windows build of FFmpeg:
+
+  Version:       ffmpeg version 7.1-essentials_build-www.gyan.dev
+  Build Source:  https://www.gyan.dev/ffmpeg/builds/
+  Official Site: https://ffmpeg.org/
+  Configuration: --enable-gpl --enable-version3 --enable-static ...
+
+License:
+--------
+Because this build is compiled with `--enable-gpl --enable-version3`, it is
+distributed under the terms of the GNU General Public License, Version 3 (GPLv3).
+
+Full license text:
+  https://www.gnu.org/licenses/gpl-3.0.html
+
+Corresponding source code:
+  - FFmpeg official source: https://ffmpeg.org/download.html
+  - gyan.dev build scripts & source info: https://www.gyan.dev/ffmpeg/builds/
+
+LiveKeeper invokes ffmpeg.exe as a separate external command-line process via
+subprocess to remux downloaded media segments into MP4 containers. FFmpeg is
+Copyright (c) 2000-2024 the FFmpeg developers.

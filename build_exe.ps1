@@ -47,6 +47,10 @@ if ($ffmpeg) {
     Write-Host "[WARN] ffmpeg.exe not found in PATH. Copy ffmpeg.exe into dist\LiveKeeper\ before zipping!" -ForegroundColor Yellow
 }
 
+if (Test-Path "FFMPEG_LICENSE.txt") {
+    Copy-Item "FFMPEG_LICENSE.txt" "dist\LiveKeeper\FFMPEG_LICENSE.txt" -Force
+}
+
 $readme = @"
 LiveKeeper v$version (Windows x64 Portable)
 

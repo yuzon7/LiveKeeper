@@ -634,7 +634,7 @@
           <div class="hash-row"><span>檔案</span><strong class="text-white" id="zip-info">LiveKeeper-v1.0.1-win64.zip · 42.9 MB</strong></div>
           <div class="hash-row"><span>支援系統</span><strong class="text-white">Windows 10 / 11 (64-bit)</strong></div>
           <div class="hash-row"><span>內含元件</span><strong class="text-green">LiveKeeper.exe + FFmpeg，免安裝</strong></div>
-          <div class="hash-row"><span>SHA-256</span><code id="zip-sha256">6EBEE92F6DAAB74C6E24B0114C90F6E76B696BFB09F0A29C4A5B20FE2DD63E95</code></div>
+          <div class="hash-row"><span>SHA-256</span><code id="zip-sha256">AF02EA53E3C89E07AFBAF924E53C43A64BD416FE795CFD887BF71DDDC6DE1806</code></div>
         </div>
       </div>
     </section>
@@ -897,26 +897,47 @@
 
           const typeLabels = { bug: '[Bug]', feature: '[建議]', other: '[問題]' };
           const ghTitle = (typeLabels[type] || '[回報]') + ' ' + title;
-          const ghBody = [
-            '### 軟體版本',
-            version,
-            '',
-            '### 問題說明 / 步驟',
-            body.slice(0, 4000),
-            '',
-            '### 系統環境',
-            navigator.userAgent
-          ].join('\n');
+          const buildIssueUrl = (content) => {
+            const ghBody = [
+              '### 軟體版本',
+              version,
+              '',
+              '### 問題說明 / 步驟',
+              content,
+              '',
+              '### 系統環境',
+              navigator.userAgent
+            ].join('\n');
+            return 'https://github.com/yuzon7/LiveKeeper/issues/new?title=' +
+              encodeURIComponent(ghTitle) + '&body=' + encodeURIComponent(ghBody);
+          };
 
-          const url = 'https://github.com/yuzon7/LiveKeeper/issues/new?title=' +
-            encodeURIComponent(ghTitle) + '&body=' + encodeURIComponent(ghBody);
+          let clippedBody = body.slice(0, 4000);
+          let url = buildIssueUrl(clippedBody);
+          let wasTruncated = false;
+          if (url.length > 7500) {
+            wasTruncated = true;
+            const suffix = '\n\n(內容過長已截斷，請於 GitHub 頁面手動補貼完整 error.log)';
+            let lo = 0, hi = clippedBody.length;
+            while (lo < hi) {
+              const mid = Math.ceil((lo + hi) / 2);
+              if (buildIssueUrl(clippedBody.slice(0, mid) + suffix).length <= 7400) {
+                lo = mid;
+              } else {
+                hi = mid - 1;
+              }
+            }
+            clippedBody = clippedBody.slice(0, lo) + suffix;
+            url = buildIssueUrl(clippedBody);
+          }
 
+          const truncNote = wasTruncated ? '（因字數編碼較長已自動精簡預填內容，若需附上完整 error.log 請於新分頁手動貼上）' : '';
           const win = window.open(url, '_blank', 'noopener,noreferrer');
           const safeUrl = escapeAttr(url);
           if (win) {
-            showStatus('ok', '已為您開啟 GitHub 回報頁面，請於新分頁點擊 Submit 完成送出。<a href="' + safeUrl + '" target="_blank" rel="noopener noreferrer">若未看到新分頁請點此</a>');
+            showStatus('ok', '已為您開啟 GitHub 回報頁面，請於新分頁點擊 Submit 完成送出。' + truncNote + '<a href="' + safeUrl + '" target="_blank" rel="noopener noreferrer">若未看到新分頁請點此</a>');
           } else {
-            showStatus('warn', '瀏覽器似乎攔截了彈出視窗。<a href="' + safeUrl + '" target="_blank" rel="noopener noreferrer">點此手動開啟 GitHub 回報頁面</a>');
+            showStatus('warn', '瀏覽器似乎攔截了彈出視窗。' + truncNote + '<a href="' + safeUrl + '" target="_blank" rel="noopener noreferrer">點此手動開啟 GitHub 回報頁面</a>');
           }
 
           setTimeout(() => {
