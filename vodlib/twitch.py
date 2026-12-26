@@ -18,6 +18,20 @@ class TwitchError(Exception):
     """可以直接顯示給使用者的 Twitch 錯誤。"""
 
 
+def _is_vod_restricted(token_value):
+    """判斷播放授權是否為訂閱者限定或被禁止存取。"""
+    try:
+        parsed = json.loads(token_value)
+    except (ValueError, TypeError):
+        return False
+    if not isinstance(parsed, dict):
+        return False
+    if (parsed.get("authorization") or {}).get("forbidden"):
+        return True
+    restricted = (parsed.get("chansub") or {}).get("restricted_bitrates") or []
+    return "chunked" in restricted
+
+
 @dataclass
 class VideoInfo:
     title: str = ""
@@ -102,10 +116,13 @@ class Twitch:
         token = data.get("videoPlaybackAccessToken")
         if not token:
             raise TwitchError("Twitch 拒絕提供這支影片的播放授權")
+        info = self._info(data["video"])
+        if _is_vod_restricted(token.get("value", "")):
+            raise TwitchError(f"此 VOD 為訂閱者限定或無觀看權限 ({info.login or video_id})")
         query = urllib.parse.urlencode({
             "sig": token["signature"], "token": token["value"], "allow_source": "true",
             "supported_codecs": "av1,h265,h264", "p": random.randint(1, 9999999)})
-        return f"{self.usher}/vod/{video_id}.m3u8?{query}", self._info(data["video"])
+        return f"{self.usher}/vod/{video_id}.m3u8?{query}", info
 
     def stream(self, login):
         """回傳直播頻道的即時串流播放清單 (不需開啟 VOD；只會從現在開始錄)。"""
@@ -136,7 +153,7 @@ class Twitch:
         return f"{self.usher}/api/channel/hls/{login}.m3u8?{query}", info
 
     def live(self, login):
-        """優先回傳正在錄製的 VOD (從開台第一秒開始)；若頻道未開 VOD 則改用即時串流 M3U8。"""
+        """優先回傳正在錄製的 VOD (從開台第一秒開始)；若無 VOD 或 VOD 為訂閱者限定則改用即時串流 M3U8。"""
         data = self._query(
             "query($l:String!){user(login:$l){stream{id} "
             "videos(first:1,type:ARCHIVE,sort:TIME){edges{node{id status}}}}}", l=login)
@@ -147,7 +164,10 @@ class Twitch:
             raise TwitchError(f"{login} 目前沒有開台")
         edges = user["videos"]["edges"]
         if edges and edges[0]["node"]["status"] == "RECORDING":
-            return self.video(edges[0]["node"]["id"])
+            try:
+                return self.video(edges[0]["node"]["id"])
+            except TwitchError:
+                pass
         return self.stream(login)
 
     def channels(self, logins):

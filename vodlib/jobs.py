@@ -360,7 +360,15 @@ class Manager:
             url, info = value, None
         else:
             raise TwitchError("無法辨識的網址。可用: .m3u8 網址、twitch.tv/videos/編號、twitch.tv/頻道")
-        playlist = pl.fetch(client, url)
+        try:
+            playlist = pl.fetch(client, url)
+        except HttpStatusError as error:
+            # VOD 清單 403 (例如訂閱者限定 VOD) 且為直播頻道時，退回公開即時串流
+            if kind == "channel" and error.status == 403:
+                url, info = self.twitch.stream(value)
+                playlist = pl.fetch(client, url)
+            else:
+                raise
         info = info or self.twitch.describe(playlist.url) or VideoInfo()
         pl.inherit_query_if_needed(client, playlist)
         job.playlist, job.live = playlist, not playlist.ended
@@ -627,7 +635,7 @@ class Manager:
                 self.status[channel.login] = "● 直播中 (即時串流，無 VOD)"
             if streamer.record and channel.online:
                 if recording:
-                    self._auto_add(recording.id, live=True)
+                    self._auto_add(recording.id, live=True, login=channel.login)
                 else:
                     live_id = f"live:{channel.login}:{channel.stream_id}" if channel.stream_id else f"live:{channel.login}"
                     self._auto_add_live(channel.login, live_id, channel.name or channel.login)
@@ -637,7 +645,7 @@ class Manager:
                     if not video.recording and video.ended > since:
                         self._auto_add(video.id, live=False)
 
-    def _auto_add(self, video_id, live):
+    def _auto_add(self, video_id, live, login=""):
         if video_id in self.settings.handled or time.monotonic() < self._retry_after.get(video_id, 0):
             return
         with self.lock:
@@ -646,7 +654,9 @@ class Manager:
                 return                          # 已在處理，或等待使用者決定
             for job in same:
                 self.jobs.remove(job)
-        self.add(f"https://www.twitch.tv/videos/{video_id}", auto=True, video_id=video_id, live=live)
+        # 直播自動錄製改用頻道網址，遇訂閱者限定 VOD 時 live() 會自動退回公開即時串流
+        source = f"https://www.twitch.tv/{login}" if live and login else f"https://www.twitch.tv/videos/{video_id}"
+        self.add(source, auto=True, video_id=video_id, live=live)
 
     def _auto_add_live(self, login, live_id, name=""):
         if live_id in self.settings.handled or time.monotonic() < self._retry_after.get(live_id, 0):

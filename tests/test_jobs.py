@@ -26,6 +26,10 @@ class FakeTwitch(Twitch):
         return f"{self.base}/{video_id}/a.m3u8", VideoInfo("標題 " + video_id, "頻道", "chan", datetime(2026, 12, 25, 12, tzinfo=timezone.utc))
 
     def live(self, login):
+        channel = next((c for c in self.found if c.login == login), None)
+        recording = next((v for v in (channel.videos if channel else []) if v.recording), None)
+        if recording and recording.id != "restricted":
+            return self.video(recording.id)
         return f"{self.base}/live_{login}/a.m3u8", VideoInfo("即時直播 " + login, login, login, datetime(2026, 12, 25, 12, tzinfo=timezone.utc), recording=True)
 
     def channels(self, logins):
@@ -143,6 +147,16 @@ class JobsTest(unittest.TestCase):
         self.settings.mark_handled("live:other:123")
         self.manager.forget_live("novod")
         self.assertEqual(self.settings.handled, ["live:other:123"])
+
+    def test_auto_record_restricted_vod_falls_back_to_stream(self):
+        now = datetime.now(timezone.utc)
+        self.publish("live_subonly", count=3, live=False)
+        self.settings.streamers = [J.Streamer("subonly", record=True)]
+        self.manager.twitch.found = [Channel("subonly", "SubOnly", True, [ArchivedVideo("restricted", True, now)], stream_id="777")]
+        self.manager.check_streamers()
+        self.assertEqual(len(self.manager.jobs), 1)
+        self.assertEqual(self.manager.jobs[0].source, "https://www.twitch.tv/subonly")
+        self.wait(self.manager.jobs[0], J.DONE)
 
     def test_packaging_waits_for_game(self):
         self.publish("1")
