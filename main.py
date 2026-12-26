@@ -7,7 +7,7 @@ import traceback
 from vodlib import __version__
 
 ROOT = os.path.dirname(sys.executable) if getattr(sys, "frozen", False) else os.path.dirname(os.path.abspath(__file__))
-TITLE = f"Twitch 錄製與下載 v{__version__}"
+TITLE = f"LiveKeeper v{__version__}"
 
 
 def alert(text):

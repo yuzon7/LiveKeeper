@@ -15,7 +15,7 @@ from . import system, theme
 from .twitch import identify
 from .tray import Tray
 
-TITLE = f"Twitch 錄製與下載 v{__version__}"
+TITLE = f"LiveKeeper v{__version__}"
 STATE_TEXT = {J.WAITING: "排隊中", J.ANALYZING: "分析中", J.CONFIRM: "等待確認", J.PACKAGING: "封裝中",
               J.PAUSED: "已暫停", J.DONE: "完成", J.ERROR: "失敗"}
 LIMIT_MODES = {"玩遊戲時自動": "game", "手動 (一直限速)": "manual", "關閉": "off"}
