@@ -150,6 +150,8 @@ class ConfirmDialog(tk.Toplevel):
 class AuthDialog(tk.Toplevel):
     """選填的 Twitch auth-token 設定視窗，用於合法存取自己有訂閱權限的 VOD。"""
 
+    CONSOLE_CMD = 'copy(document.cookie.match(/(?:^|; )auth-token=([^;]+)/)?.[1] || "尚未登入或找不到 auth-token")'
+
     def __init__(self, app):
         super().__init__(app.root)
         self.app = app
@@ -164,36 +166,42 @@ class AuthDialog(tk.Toplevel):
         ttk.Label(
             body,
             text="僅用於透過 Twitch 官方 API 存取您已訂閱頻道的 VOD（公開直播與公開 VOD 免填）。",
-            wraplength=int(500 * app.scale),
+            wraplength=int(520 * app.scale),
             justify="left",
         ).pack(anchor="w")
+
+        guide = ttk.Frame(body)
+        guide.pack(fill="x", pady=(10, 6))
+        ttk.Button(guide, text="1. 開啟 Twitch", command=self.open_twitch).pack(side="left")
+        ttk.Button(guide, text="2. 複製指令", command=self.copy_console_cmd).pack(side="left", padx=(6, 0))
+        ttk.Button(guide, text="3. 從剪貼簿貼上", command=self.paste_token).pack(side="left", padx=(6, 0))
+
         ttk.Label(
             body,
             style="Hint.TLabel",
-            text="取得方式：在瀏覽器登入 twitch.tv → 按 F12 → Application → Cookies → "
-                 "https://www.twitch.tv → 複製 auth-token 的值。",
-            wraplength=int(500 * app.scale),
+            text="快速步驟：① 開啟 Twitch 並確認已登入 → ② 點「複製指令」，在瀏覽器按 F12 切到 Console 貼上並按 Enter → ③ 回到這裡點「從剪貼簿貼上」並按「驗證並儲存」。",
+            wraplength=int(520 * app.scale),
             justify="left",
-        ).pack(anchor="w", pady=(6, 2))
+        ).pack(anchor="w", pady=(2, 2))
         ttk.Label(
             body,
             style="Hint.TLabel",
-            text="此權杖僅儲存在本機 settings.json，且只會傳送至 Twitch 官方 API，請勿分享給他人。",
-            wraplength=int(500 * app.scale),
+            text="（也支援手動查詢：F12 → Application / 儲存空間 → Cookies → auth-token。權杖僅存於本機 settings.json，只傳送至 Twitch 官方 API，請勿分享給他人。）",
+            wraplength=int(520 * app.scale),
             justify="left",
-        ).pack(anchor="w", pady=(0, 12))
+        ).pack(anchor="w", pady=(0, 10))
 
         ttk.Label(body, text="auth-token").pack(anchor="w")
         row = ttk.Frame(body)
         row.pack(fill="x", pady=(4, 8))
         self.token = tk.StringVar(value=app.settings.auth_token)
-        self.entry = ttk.Entry(row, textvariable=self.token, width=50, show="•")
+        self.entry = ttk.Entry(row, textvariable=self.token, width=52, show="•")
         self.entry.pack(side="left", fill="x", expand=True)
         self.show_var = tk.BooleanVar(value=False)
         ttk.Checkbutton(row, text="顯示", variable=self.show_var, command=self._toggle_show).pack(side="left", padx=(8, 0))
         self.entry.focus_set()
 
-        self.status = ttk.Label(body, text="", style="Hint.TLabel", wraplength=int(500 * app.scale), justify="left")
+        self.status = ttk.Label(body, text="", style="Hint.TLabel", wraplength=int(520 * app.scale), justify="left")
         self.status.pack(anchor="w", pady=(0, 10))
 
         buttons = ttk.Frame(body)
@@ -206,6 +214,40 @@ class AuthDialog(tk.Toplevel):
 
         self.bind("<Return>", lambda _: self.save())
         self.bind("<Escape>", lambda _: self.destroy())
+
+    @staticmethod
+    def _extract_token(text):
+        """從純文字、OAuth 前綴或整串 Cookie 中自動擷取 auth-token。"""
+        raw = (text or "").strip().strip("\"'")
+        match = re.search(r"auth-token\s*=\s*([^;\s\"']+)", raw, re.I)
+        if match:
+            raw = match[1].strip()
+        if raw.lower().startswith("oauth "):
+            raw = raw[6:].strip()
+        return raw.rstrip(";").strip("\"'")
+
+    def open_twitch(self):
+        webbrowser.open("https://www.twitch.tv")
+        self.status.configure(text="已開啟 Twitch，確認登入後可按「2. 複製指令」。")
+
+    def copy_console_cmd(self):
+        self.clipboard_clear()
+        self.clipboard_append(self.CONSOLE_CMD)
+        self.update_idletasks()
+        self.status.configure(text="已複製指令！請在 Twitch 頁面按 F12 → Console 貼上並按 Enter，再回來點「3. 從剪貼簿貼上」。")
+
+    def paste_token(self):
+        try:
+            content = self.clipboard_get()
+        except tk.TclError:
+            self.status.configure(text="剪貼簿是空的，請先在瀏覽器複製 auth-token。")
+            return
+        extracted = self._extract_token(content)
+        if not extracted or "尚未登入" in extracted or "document.cookie" in extracted:
+            self.status.configure(text="剪貼簿內容不是有效的 auth-token，請確認已在瀏覽器登入 Twitch。")
+            return
+        self.token.set(extracted)
+        self.status.configure(text="已自動填入 auth-token，請按「驗證並儲存」。")
 
     def _toggle_show(self):
         self.entry.configure(show="" if self.show_var.get() else "•")
@@ -223,12 +265,11 @@ class AuthDialog(tk.Toplevel):
         self.destroy()
 
     def save(self):
-        raw = self.token.get().strip()
-        if raw.lower().startswith("oauth "):
-            raw = raw[6:].strip()
+        raw = self._extract_token(self.token.get())
         if not raw:
             self.clear()
             return
+        self.token.set(raw)
         self._set_busy(True)
         self.status.configure(text="正在向 Twitch 驗證 auth-token…")
 
