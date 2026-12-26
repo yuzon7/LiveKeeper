@@ -147,6 +147,119 @@ class ConfirmDialog(tk.Toplevel):
         self.destroy()
 
 
+class AuthDialog(tk.Toplevel):
+    """選填的 Twitch auth-token 設定視窗，用於合法存取自己有訂閱權限的 VOD。"""
+
+    def __init__(self, app):
+        super().__init__(app.root)
+        self.app = app
+        self.title("Twitch 帳號授權（選填）")
+        self.transient(app.root)
+        self.resizable(False, False)
+        self.grab_set()
+        theme.paint_window(self, app.colors)
+        body = ttk.Frame(self, padding=16)
+        body.pack(fill="both", expand=True)
+
+        ttk.Label(
+            body,
+            text="僅用於透過 Twitch 官方 API 存取您已訂閱頻道的 VOD（公開直播與公開 VOD 免填）。",
+            wraplength=int(500 * app.scale),
+            justify="left",
+        ).pack(anchor="w")
+        ttk.Label(
+            body,
+            style="Hint.TLabel",
+            text="取得方式：在瀏覽器登入 twitch.tv → 按 F12 → Application → Cookies → "
+                 "https://www.twitch.tv → 複製 auth-token 的值。",
+            wraplength=int(500 * app.scale),
+            justify="left",
+        ).pack(anchor="w", pady=(6, 2))
+        ttk.Label(
+            body,
+            style="Hint.TLabel",
+            text="此權杖僅儲存在本機 settings.json，且只會傳送至 Twitch 官方 API，請勿分享給他人。",
+            wraplength=int(500 * app.scale),
+            justify="left",
+        ).pack(anchor="w", pady=(0, 12))
+
+        ttk.Label(body, text="auth-token").pack(anchor="w")
+        row = ttk.Frame(body)
+        row.pack(fill="x", pady=(4, 8))
+        self.token = tk.StringVar(value=app.settings.auth_token)
+        self.entry = ttk.Entry(row, textvariable=self.token, width=50, show="•")
+        self.entry.pack(side="left", fill="x", expand=True)
+        self.show_var = tk.BooleanVar(value=False)
+        ttk.Checkbutton(row, text="顯示", variable=self.show_var, command=self._toggle_show).pack(side="left", padx=(8, 0))
+        self.entry.focus_set()
+
+        self.status = ttk.Label(body, text="", style="Hint.TLabel", wraplength=int(500 * app.scale), justify="left")
+        self.status.pack(anchor="w", pady=(0, 10))
+
+        buttons = ttk.Frame(body)
+        buttons.pack(fill="x")
+        self.clear_btn = ttk.Button(buttons, text="清除授權", command=self.clear)
+        self.clear_btn.pack(side="left")
+        self.save_btn = ttk.Button(buttons, text="驗證並儲存", command=self.save)
+        self.save_btn.pack(side="right")
+        ttk.Button(buttons, text="取消", command=self.destroy).pack(side="right", padx=(0, 8))
+
+        self.bind("<Return>", lambda _: self.save())
+        self.bind("<Escape>", lambda _: self.destroy())
+
+    def _toggle_show(self):
+        self.entry.configure(show="" if self.show_var.get() else "•")
+
+    def _set_busy(self, busy):
+        state = "disabled" if busy else "normal"
+        self.save_btn.configure(state=state)
+        self.clear_btn.configure(state=state)
+        self.entry.configure(state=state)
+
+    def clear(self):
+        self.app.settings.auth_token = ""
+        self.app.settings.save()
+        self.app.update_auth_label()
+        self.destroy()
+
+    def save(self):
+        raw = self.token.get().strip()
+        if raw.lower().startswith("oauth "):
+            raw = raw[6:].strip()
+        if not raw:
+            self.clear()
+            return
+        self._set_busy(True)
+        self.status.configure(text="正在向 Twitch 驗證 auth-token…")
+
+        def worker():
+            try:
+                user = self.app.manager.twitch.whoami(raw)
+                err = ""
+            except Exception as error:
+                user = None
+                err = f"驗證失敗: {error}"
+
+            def done():
+                if not self.winfo_exists():
+                    return
+                self._set_busy(False)
+                if user:
+                    login, name = user
+                    self.app.settings.auth_token = raw
+                    self.app.settings.save()
+                    self.app.update_auth_label()
+                    label = name if name.lower() == login else f"{name} ({login})"
+                    messagebox.showinfo(TITLE, f"授權成功！\n已登入帳號：{label}", parent=self)
+                    self.destroy()
+                else:
+                    self.status.configure(text=err or "auth-token 無效或已過期，請重新複製後再試。")
+
+            self.after(0, done)
+
+        threading.Thread(target=worker, daemon=True).start()
+
+
 class App:
     def __init__(self, manager, hidden=False):
         self.manager, self.settings = manager, manager.settings
@@ -264,20 +377,27 @@ class App:
         footer = ttk.Frame(main)
         footer.pack(side="bottom", fill="x", pady=(6, 0))
         storage = ttk.Frame(main)
-        storage.pack(side="bottom", fill="x", pady=(10, 0))
+        storage.pack(side="bottom", fill="x", pady=(8, 0))
         save_row = ttk.Frame(storage)
         save_row.pack(fill="x")
-        ttk.Button(save_row, text="儲存位置…", command=self.choose_folder).pack(side="left")
+        ttk.Button(save_row, text="儲存位置…", width=10, command=self.choose_folder).pack(side="left")
         self.by_channel = tk.BooleanVar(value=self.settings.by_channel)
         ttk.Checkbutton(save_row, text="依實況主名稱分資料夾", variable=self.by_channel, command=self.toggle_by_channel).pack(side="right")
         self.folder_label = ttk.Label(save_row, text=self.settings.save_dir)
-        self.folder_label.pack(side="left", padx=8)
+        self.folder_label.pack(side="left", padx=(8, 0))
         temp_row = ttk.Frame(storage)
-        temp_row.pack(fill="x", pady=(4, 0))
-        ttk.Button(temp_row, text="暫存位置…", command=self.choose_temp_folder).pack(side="left")
-        ttk.Button(temp_row, text="自動", command=self.reset_temp_folder).pack(side="right")
+        temp_row.pack(fill="x", pady=(5, 0))
+        ttk.Button(temp_row, text="暫存位置…", width=10, command=self.choose_temp_folder).pack(side="left")
         self.temp_label = ttk.Label(temp_row, text=self.settings.temp_dir or "自動（優先選擇 SSD）", style="Hint.TLabel")
-        self.temp_label.pack(side="left", padx=8)
+        self.temp_label.pack(side="left", padx=(8, 6))
+        self.temp_reset_btn = ttk.Button(temp_row, text="重設自動", command=self.reset_temp_folder,
+                                         state="normal" if self.settings.temp_dir else "disabled")
+        self.temp_reset_btn.pack(side="left")
+        ttk.Button(temp_row, text="帳號授權…", width=10, command=self.open_auth_dialog).pack(side="right")
+        self.auth_label = ttk.Label(temp_row, text="", style="Hint.TLabel")
+        self.auth_label.pack(side="right", padx=(0, 8))
+        self.update_auth_label()
+        ttk.Separator(main, orient="horizontal").pack(side="bottom", fill="x", pady=(8, 0))
         ttk.Label(footer, text="外觀").pack(side="left", padx=(0, 6))
         self.theme = tk.StringVar(value=theme.label_for(self.settings.theme))
         box = ttk.Combobox(footer, textvariable=self.theme, values=list(theme.THEMES), state="readonly", width=11)
@@ -856,12 +976,20 @@ class App:
             self.settings.temp_dir = os.path.normpath(folder)
             self.settings.save()
             self.temp_label.configure(text=self.settings.temp_dir)
+            self.temp_reset_btn.configure(state="normal")
 
     def reset_temp_folder(self):
         if self.settings.temp_dir:
             self.settings.temp_dir = ""
             self.settings.save()
             self.temp_label.configure(text="自動（優先選擇 SSD）")
+            self.temp_reset_btn.configure(state="disabled")
+
+    def update_auth_label(self):
+        self.auth_label.configure(text="已設定授權" if self.settings.auth_token else "未設定授權")
+
+    def open_auth_dialog(self):
+        AuthDialog(self)
 
     def toggle_by_channel(self):
         self.settings.by_channel = self.by_channel.get()

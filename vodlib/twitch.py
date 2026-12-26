@@ -84,16 +84,48 @@ def identify(text):
 
 
 class Twitch:
-    def __init__(self, client, gql_url=GQL_URL, usher="https://usher.ttvnw.net"):
+    def __init__(self, client, gql_url=GQL_URL, usher="https://usher.ttvnw.net", auth_token=None):
         self.client, self.gql_url, self.usher = client, gql_url, usher
+        self._auth_token = auth_token
 
-    def _query(self, query, **variables):
+    def _token(self, override=None):
+        raw = self._auth_token() if override is None and callable(self._auth_token) else (
+            override if override is not None else (self._auth_token or "")
+        )
+        token = str(raw).strip()
+        if token.lower().startswith("oauth "):
+            token = token[6:].strip()
+        return token
+
+    def _query(self, query, token_override=None, **variables):
+        headers = {"Client-ID": CLIENT_ID, "Content-Type": "application/json"}
+        token = self._token(token_override)
+        if token:
+            headers["Authorization"] = f"OAuth {token}"
         body = json.dumps({"query": query, "variables": variables}).encode()
-        raw, _ = self.client.get(self.gql_url, {"Client-ID": CLIENT_ID, "Content-Type": "application/json"}, body)
+        try:
+            raw, _ = self.client.get(self.gql_url, headers, body)
+        except HttpStatusError as error:
+            if token and error.status == 401:
+                raise TwitchError("Twitch auth-token 無效或已過期，請到「帳號授權…」更新或清除") from error
+            raise
         data = json.loads(raw).get("data")
         if data is None:
             raise TwitchError("Twitch 沒有回傳資料")
         return data
+
+    def whoami(self, token=None):
+        """驗證 auth-token 是否有效。成功回傳 (login, display_name)，未授權回傳 None。"""
+        if not self._token(token):
+            return None
+        try:
+            data = self._query("query{currentUser{login displayName}}", token_override=token)
+        except TwitchError:
+            return None
+        user = data.get("currentUser")
+        if not user or not user.get("login"):
+            return None
+        return user["login"], (user.get("displayName") or user["login"])
 
     @staticmethod
     def _info(node):

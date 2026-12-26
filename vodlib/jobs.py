@@ -50,6 +50,7 @@ class Settings:
     watching: bool = True
     by_channel: bool = True        # 依實況主名稱分資料夾
     theme: str = ""                # light / dark / twitch；空白表示跟隨 Windows
+    auth_token: str = ""           # 選填: Twitch auth-token (用於存取自己有訂閱權限的 VOD)
     folders: dict = field(default_factory=dict)     # 帳號 -> 資料夾，實況主改名後仍放在同一處
     streamers: list = field(default_factory=list)
     handled: list = field(default_factory=list)     # 已處理過的 VOD 編號，避免重複下載
@@ -70,7 +71,7 @@ class Settings:
             except OSError:
                 pass
             return settings
-        for key in ("save_dir", "temp_dir", "workers", "limit_mode", "limit_mb", "watching", "by_channel", "theme", "folders", "handled"):
+        for key in ("save_dir", "temp_dir", "workers", "limit_mode", "limit_mb", "watching", "by_channel", "theme", "auth_token", "folders", "handled"):
             setattr(settings, key, raw.get(key, getattr(settings, key)))
         if "limit_mb" not in raw and "game_limit_mb" in raw:        # 沿用舊版設定，舊版以 0 表示不限速
             old = raw["game_limit_mb"]
@@ -151,7 +152,7 @@ class Job:
 class Manager:
     def __init__(self, settings, ffmpeg, twitch=None, game=None, poll_seconds=15, temp_root=None):
         self.settings, self.ffmpeg = settings, ffmpeg
-        self.twitch = twitch or Twitch(Client())
+        self.twitch = twitch or Twitch(Client(), auth_token=lambda: self.settings.auth_token)
         self.game = game or system.GameMonitor()
         self.limiter = system.RateLimiter(self.current_limit)
         self.poll_seconds, self.temp_root = poll_seconds, temp_root

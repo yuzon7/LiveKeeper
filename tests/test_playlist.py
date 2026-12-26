@@ -110,6 +110,50 @@ class TwitchTest(unittest.TestCase):
         self.assertEqual(twitch.describe(f"https://x.net/{folder}/chunked/index-dvr.m3u8").channel, "some_name", "查詢失敗時退回網址資訊")
         self.assertEqual(twitch.describe("https://x.net/other.m3u8"), VideoInfo())
 
+    def test_auth_token_header_and_whoami(self):
+        import json as _json
+        import os as _os
+        import tempfile as _tempfile
+        from vodlib import jobs as _J
+        from vodlib.net import HttpStatusError
+        from vodlib.twitch import TwitchError
+
+        seen = []
+
+        class StubClient:
+            def __init__(self, status=200, payload=b'{"data":{"currentUser":{"login":"me","displayName":"Me"}}}'):
+                self.status, self.payload = status, payload
+
+            def get(self, url, headers=None, body=None):
+                seen.append(dict(headers or {}))
+                if self.status >= 400:
+                    raise HttpStatusError(self.status)
+                return self.payload, url
+
+        t = Twitch(StubClient(), auth_token="  OAuth abc123  ")
+        self.assertEqual(t._token(), "abc123")
+        self.assertEqual(t.whoami(), ("me", "Me"))
+        self.assertEqual(seen[-1].get("Authorization"), "OAuth abc123")
+
+        empty = Twitch(StubClient(), auth_token="   ")
+        self.assertIsNone(empty.whoami())
+        empty._query("query{x}")
+        self.assertNotIn("Authorization", seen[-1])
+
+        bad = Twitch(StubClient(status=401), auth_token="expired")
+        with self.assertRaises(TwitchError) as ctx:
+            bad._query("query{x}")
+        self.assertIn("auth-token", str(ctx.exception))
+
+        # Verify Settings persists auth_token
+        with _tempfile.TemporaryDirectory() as tmp:
+            path = _os.path.join(tmp, "settings.json")
+            s = _J.Settings.load(path)
+            s.auth_token = "tok_xyz"
+            s.save()
+            loaded = _J.Settings.load(path)
+            self.assertEqual(loaded.auth_token, "tok_xyz")
+
 
 if __name__ == "__main__":
     unittest.main()
