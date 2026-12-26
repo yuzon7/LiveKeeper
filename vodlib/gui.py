@@ -179,7 +179,7 @@ class AuthDialog(tk.Toplevel):
         ttk.Label(
             body,
             style="Hint.TLabel",
-            text="快速步驟：① 開啟 Twitch 並確認已登入 → ② 點「複製指令」，在瀏覽器按 F12 切到 Console 貼上並按 Enter → ③ 回到這裡點「從剪貼簿貼上」並按「驗證並儲存」。",
+            text="快速步驟：① 開啟 Twitch 並確認已登入 → ② 點「複製指令」，在瀏覽器按 F12 切到 Console（若瀏覽器阻擋貼上，請先輸入 allow pasting 或「允許貼上」並按 Enter）→ ③ 貼上指令按 Enter 後，回來點「從剪貼簿貼上」並按「驗證並儲存」。",
             wraplength=int(520 * app.scale),
             justify="left",
         ).pack(anchor="w", pady=(2, 2))
@@ -234,7 +234,7 @@ class AuthDialog(tk.Toplevel):
         self.clipboard_clear()
         self.clipboard_append(self.CONSOLE_CMD)
         self.update_idletasks()
-        self.status.configure(text="已複製指令！請在 Twitch 頁面按 F12 → Console 貼上並按 Enter，再回來點「3. 從剪貼簿貼上」。")
+        self.status.configure(text="已複製指令！在 Twitch 按 F12 → Console 貼上按 Enter；若出現警告擋貼上，請先輸入 allow pasting（或「允許貼上」）按 Enter 後再貼上。")
 
     def paste_token(self):
         try:
