@@ -293,6 +293,55 @@ class JobsTest(unittest.TestCase):
         self.assertEqual(J.Settings.load(path).streamers, [])
         self.assertTrue(os.path.exists(path + ".bad"))
 
+    def test_settings_recovers_from_bak_after_nul_corruption(self):
+        path = os.path.join(self.root, "settings_bak.json")
+        settings = J.Settings.load(path)
+        settings.save_dir = r"E:\VOD"
+        settings.streamers = [J.Streamer(login="roger9527", name="羅傑", record=True, vod=False)]
+        settings.save()
+        # 第二次儲存會將前一份合法設定寫入 settings_bak.json.bak
+        settings.streamers.append(J.Streamer(login="sam1268", name="超負荷", record=True, vod=False))
+        settings.save()
+        self.assertTrue(os.path.exists(path + ".bak"))
+        with open(path, "wb") as output:
+            output.write(b"\x00" * 675)
+
+        recovered = J.Settings.load(path)
+        self.assertTrue(os.path.exists(path + ".bad"))
+        self.assertEqual(recovered.save_dir, r"E:\VOD")
+        self.assertEqual([s.login for s in recovered.streamers], ["roger9527"])
+        self.assertEqual(files.read_json_dict(path)["save_dir"], r"E:\VOD")
+
+    def test_settings_recovers_from_tmp_when_bak_missing(self):
+        path = os.path.join(self.root, "settings_tmp.json")
+        with open(path, "wb") as output:
+            output.write(b"\x00" * 675)
+        tmp_data = {
+            "save_dir": r"D:\RecoveredVOD",
+            "streamers": [{"login": "never_loses", "name": "NeVeR_LosEs", "record": True, "vod": False, "since": ""}],
+        }
+        with open(path + ".tmp", "w", encoding="utf-8") as output:
+            json.dump(tmp_data, output, ensure_ascii=False)
+
+        recovered = J.Settings.load(path)
+        self.assertTrue(os.path.exists(path + ".bad"))
+        self.assertEqual(recovered.save_dir, r"D:\RecoveredVOD")
+        self.assertEqual([s.login for s in recovered.streamers], ["never_loses"])
+        self.assertEqual(files.read_json_dict(path)["save_dir"], r"D:\RecoveredVOD")
+
+    def test_workfolder_info_recovers_from_bak(self):
+        work = files.WorkFolder.create(self.temp, "demo_title", folder_name="demo_chan")
+        self.addCleanup(work.release)
+        work.update_info(video_id="123456")
+        info_path = os.path.join(work.path, files.INFO_NAME)
+        self.assertTrue(os.path.exists(info_path + ".bak"))
+        with open(info_path, "wb") as output:
+            output.write(b"\x00" * 128)
+
+        info = work.read_info()
+        self.assertEqual(info.get("name"), "demo_title")
+        self.assertEqual(info.get("folder"), "demo_chan")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -16,6 +16,40 @@ RESERVE_BYTES = 20 * 1024 ** 3          # 暫存 SSD 至少要保留的空間
 SEGMENT_FILE = re.compile(r"seg_\d{6}\.(ts|mp4|m4s)")
 
 
+def _write_bytes_durable(path, payload):
+    temporary = path + ".tmp"
+    with open(temporary, "wb") as output:
+        output.write(payload)
+        output.flush()
+        os.fsync(output.fileno())
+    os.replace(temporary, path)
+
+
+def read_json_dict(path):
+    """讀取並驗證 JSON dict；不存在、損壞或型別不符時回傳 None。"""
+    try:
+        with open(path, encoding="utf-8") as source:
+            data = json.load(source)
+        return data if isinstance(data, dict) else None
+    except (OSError, ValueError):
+        return None
+
+
+def write_json_atomic(path, data, *, indent=None, backup=False):
+    """先在記憶體序列化並 fsync 落盤再原子替換；開啟 backup 時只備份已驗證正常的舊檔。"""
+    payload = json.dumps(data, ensure_ascii=False, indent=indent).encode("utf-8")
+    if backup and os.path.exists(path):
+        try:
+            with open(path, "rb") as existing:
+                existing_bytes = existing.read()
+            parsed = json.loads(existing_bytes.decode("utf-8"))
+            if isinstance(parsed, dict):
+                _write_bytes_durable(path + ".bak", existing_bytes)
+        except (OSError, ValueError):
+            pass
+    _write_bytes_durable(path, payload)
+
+
 # ---- 檔名 ----
 def safe_name(name, fallback=None):
     """只處理 Windows 不允許的情況；& % ' ( ) 空格、中文與表情符號都保留。"""
@@ -103,20 +137,17 @@ class WorkFolder:
         return work
 
     def read_info(self):
-        try:
-            with open(os.path.join(self.path, INFO_NAME), encoding="utf-8") as source:
-                data = json.load(source)
-                return data if isinstance(data, dict) else {}
-        except (OSError, ValueError):
-            return {}
+        base = os.path.join(self.path, INFO_NAME)
+        for candidate in (base, base + ".bak", base + ".tmp"):
+            data = read_json_dict(candidate)
+            if data is not None:
+                return data
+        return {}
 
     def update_info(self, **fields):
         info = self.read_info()
         info.update(fields)
-        temporary = os.path.join(self.path, INFO_NAME + ".tmp")
-        with open(temporary, "w", encoding="utf-8") as output:
-            json.dump(info, output, ensure_ascii=False)
-        os.replace(temporary, os.path.join(self.path, INFO_NAME))
+        write_json_atomic(os.path.join(self.path, INFO_NAME), info, backup=True)
 
     def _info(self, key):
         return str(self.read_info().get(key) or "")

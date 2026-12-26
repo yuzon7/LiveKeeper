@@ -60,7 +60,7 @@ LiveKeeper v$version (Windows x64 Portable)
 3. 設定檔 settings.json 會建立在 LiveKeeper.exe 同一個資料夾。
 4. 預設影片儲存位置：%USERPROFILE%\Videos\TwitchVOD，可在主畫面下方修改。
 5. 遇到問題可點選程式右下方的「回報問題」，會自動前往官網並帶入版本號。
-6. 若曾勾選「開機時在背景啟動」，升級至 v1.0.1 後請取消勾選再重新勾選一次，
+6. 若曾勾選「開機時在背景啟動」，升級至 v1.0.2 後請取消勾選再重新勾選一次，
    系統將改以工作排程器（最高權限）註冊開機自動啟動，避免被 Windows 阻擋。
 
 關於 Microsoft Defender SmartScreen 提示：

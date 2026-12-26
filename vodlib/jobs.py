@@ -60,17 +60,23 @@ class Settings:
         settings = cls()
         settings._path = path
         settings._lock = threading.Lock()
-        try:
-            with open(path, encoding="utf-8") as source:
-                raw = json.load(source)
-        except FileNotFoundError:
-            return settings
-        except (OSError, ValueError):
-            try:
-                os.replace(path, path + ".bad")     # 設定檔損壞: 留一份備查，改用預設值
-            except OSError:
-                pass
-            return settings
+        raw = files.read_json_dict(path)
+        if raw is None:
+            if os.path.exists(path):
+                try:
+                    os.replace(path, path + ".bad")     # 設定檔損壞: 留一份備查，並嘗試從 .bak / .tmp 復原
+                except OSError:
+                    pass
+            for fallback in (path + ".bak", path + ".tmp"):
+                raw = files.read_json_dict(fallback)
+                if raw is not None:
+                    try:
+                        files.write_json_atomic(path, raw, indent=2, backup=False)
+                    except OSError:
+                        pass
+                    break
+            if raw is None:
+                return settings
         for key in ("save_dir", "temp_dir", "workers", "limit_mode", "limit_mb", "watching", "by_channel", "theme", "auth_token", "folders", "handled"):
             setattr(settings, key, raw.get(key, getattr(settings, key)))
         if "limit_mb" not in raw and "game_limit_mb" in raw:        # 沿用舊版設定，舊版以 0 表示不限速
@@ -82,10 +88,7 @@ class Settings:
 
     def save(self):
         with self._lock:
-            temporary = self._path + ".tmp"
-            with open(temporary, "w", encoding="utf-8") as output:
-                json.dump(asdict(self), output, ensure_ascii=False, indent=2)
-            os.replace(temporary, self._path)
+            files.write_json_atomic(self._path, asdict(self), indent=2, backup=True)
 
     def channel_folder(self, login, channel):
         """實況主的資料夾名稱，第一次使用時記下來。"""
