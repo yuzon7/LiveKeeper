@@ -22,7 +22,7 @@
 1. 前往 [Releases](https://github.com/yuzon7/LiveKeeper/releases/latest) 下載 **`LiveKeeper-v1.0.1-win64.zip`**。
 2. 解壓縮到任意資料夾（建議不要放在 `Program Files`）。
 3. 雙擊 **`LiveKeeper.exe`** 啟動（會要求系統管理員權限）。
-   - 若首次啟動出現 Microsoft Defender SmartScreen「不明的發行者」提醒，這是尚未購買程式碼簽章憑證所致；比對 Release 頁面的 `SHA-256`（或檢視 [VirusTotal 掃描報告](https://www.virustotal.com/gui/file/af02ea53e3c89e07afbaf924e53c43a64bd416fe795cfd887bf71dddc6de1806)）後點選 **「其他資訊 → 仍要執行」** 即可。
+   - 若首次啟動出現 Microsoft Defender SmartScreen「不明的發行者」提醒，這是尚未購買程式碼簽章憑證所致；比對 Release 頁面的 `SHA-256`（或檢視 [VirusTotal 掃描報告](https://www.virustotal.com/gui/file/d4ce1e9476c5f754a1d77b90917b45c116f5a8e8fe309a6b10e624efeafc0148)）後點選 **「其他資訊 → 仍要執行」** 即可。
 4. 在上方搜尋並加入實況主，勾選「開台自動錄製」即可開始背景監看。
    - 升級自 v1.0.0 且原本有勾選「開機時在背景啟動」的使用者，請取消勾選再重新勾選一次，讓程式改以工作排程器（最高權限）註冊開機啟動。
 

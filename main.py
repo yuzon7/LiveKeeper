@@ -22,6 +22,10 @@ def main():
 
     ctypes.windll.shcore.SetProcessDpiAwareness(1)
     try:
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("yuzon7.LiveKeeper")
+    except Exception:
+        pass
+    try:
         lock = files.lock_file(os.path.join(ROOT, ".running.lock"), "wb")
     except OSError:
         return alert("程式已經在執行，請點系統匣 (右下角) 的圖示開啟視窗。")

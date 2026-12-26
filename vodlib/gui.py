@@ -1,11 +1,14 @@
 """圖形介面。只在主執行緒操作 Tk；背景任務的狀態以定時輪詢取得。"""
+import ctypes
 import os
 import re
 import shutil
 import subprocess
+import sys
 import threading
 import tkinter as tk
 import webbrowser
+from ctypes import wintypes
 from datetime import datetime, timezone
 from tkinter import filedialog, font, messagebox, ttk
 
@@ -21,6 +24,77 @@ STATE_TEXT = {J.WAITING: "排隊中", J.ANALYZING: "分析中", J.CONFIRM: "等�
               J.PAUSED: "已暫停", J.DONE: "完成", J.ERROR: "失敗"}
 LIMIT_MODES = {"玩遊戲時自動": "game", "手動 (一直限速)": "manual", "關閉": "off"}
 CHECK = {True: "☑", False: "☐"}
+
+_user32 = ctypes.WinDLL("user32", use_last_error=True)
+_user32.GetParent.argtypes = [wintypes.HWND]
+_user32.GetParent.restype = wintypes.HWND
+_user32.GetSystemMetrics.argtypes = [ctypes.c_int]
+_user32.GetSystemMetrics.restype = ctypes.c_int
+_user32.LoadImageW.argtypes = [wintypes.HINSTANCE, wintypes.LPCWSTR, wintypes.UINT, ctypes.c_int, ctypes.c_int, wintypes.UINT]
+_user32.LoadImageW.restype = wintypes.HICON
+_user32.SendMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
+_user32.SendMessageW.restype = ctypes.c_ssize_t
+_user32.DestroyIcon.argtypes = [wintypes.HICON]
+_user32.DestroyIcon.restype = wintypes.BOOL
+_set_class_long = getattr(_user32, "SetClassLongPtrW", _user32.SetClassLongW)
+_set_class_long.argtypes = [wintypes.HWND, ctypes.c_int, ctypes.c_ssize_t]
+_set_class_long.restype = ctypes.c_ssize_t
+
+WM_SETICON = 0x0080
+ICON_SMALL = 0
+ICON_BIG = 1
+GCLP_HICON = -14
+GCLP_HICONSM = -34
+IMAGE_ICON = 1
+LR_LOADFROMFILE = 0x0010
+LR_DEFAULTSIZE = 0x0040
+
+
+def _find_icon_path():
+    candidates = []
+    meipass = getattr(sys, "_MEIPASS", None)
+    if meipass:
+        candidates.append(os.path.join(meipass, "ico", "TwitchVodRecorder.ico"))
+    if getattr(sys, "frozen", False):
+        exe_dir = os.path.dirname(os.path.abspath(sys.executable))
+        candidates.append(os.path.join(exe_dir, "_internal", "ico", "TwitchVodRecorder.ico"))
+        candidates.append(os.path.join(exe_dir, "ico", "TwitchVodRecorder.ico"))
+    candidates.append(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "ico", "TwitchVodRecorder.ico"))
+    for path in candidates:
+        if os.path.isfile(path):
+            return path
+    return None
+
+
+def _load_window_icons(ico_path):
+    if not ico_path or not os.path.isfile(ico_path):
+        return (None, None)
+    cx_big = _user32.GetSystemMetrics(11) or 32   # SM_CXICON
+    cy_big = _user32.GetSystemMetrics(12) or 32   # SM_CYICON
+    cx_sm = _user32.GetSystemMetrics(49) or 16    # SM_CXSMICON
+    cy_sm = _user32.GetSystemMetrics(50) or 16    # SM_CYSMICON
+    big = _user32.LoadImageW(None, ico_path, IMAGE_ICON, cx_big, cy_big, LR_LOADFROMFILE)
+    if not big:
+        big = _user32.LoadImageW(None, ico_path, IMAGE_ICON, 0, 0, LR_LOADFROMFILE | LR_DEFAULTSIZE)
+    small = _user32.LoadImageW(None, ico_path, IMAGE_ICON, cx_sm, cy_sm, LR_LOADFROMFILE)
+    return (big or None, small or None)
+
+
+def _apply_win32_icon(window, big_icon, small_icon):
+    if not big_icon and not small_icon:
+        return
+    try:
+        window.update_idletasks()
+        wid = window.winfo_id()
+    except tk.TclError:
+        return
+    hwnd = _user32.GetParent(wid) or wid
+    if big_icon:
+        _user32.SendMessageW(hwnd, WM_SETICON, ICON_BIG, big_icon)
+        _set_class_long(hwnd, GCLP_HICON, big_icon)
+    if small_icon:
+        _user32.SendMessageW(hwnd, WM_SETICON, ICON_SMALL, small_icon)
+        _set_class_long(hwnd, GCLP_HICONSM, small_icon)
 
 
 def clock(seconds):
@@ -127,6 +201,7 @@ class ConfirmDialog(tk.Toplevel):
         self.bind("<Return>", lambda _: self.start())
         self.bind("<Escape>", lambda _: self.cancel())
         self.protocol("WM_DELETE_WINDOW", self.cancel)
+        app._apply_icon(self)
 
     def start(self):
         self.app.manager.confirm(self.job, self.name.get())
@@ -214,6 +289,7 @@ class AuthDialog(tk.Toplevel):
 
         self.bind("<Return>", lambda _: self.save())
         self.bind("<Escape>", lambda _: self.destroy())
+        app._apply_icon(self)
 
     @staticmethod
     def _extract_token(text):
@@ -311,6 +387,8 @@ class App:
         self.quitting = False
         self.root = tk.Tk()
         self.root.title(TITLE)
+        self._icon_path = _find_icon_path()
+        self._win_icons = (None, None)
         self._apply_icon()
         scale = self.root.winfo_fpixels("1i") / 96
         self.scale = scale
@@ -320,6 +398,7 @@ class App:
                       "head": font.Font(family="Microsoft JhengHei UI", size=11, weight="bold")}
         self._build()
         self.apply_theme()
+        self._apply_icon(self.root)
         self.root.protocol("WM_DELETE_WINDOW", self.hide)
         self.root.bind("<KeyPress-q>", self._quit_key)
         self.root.bind("<KeyPress-Q>", self._quit_key)
@@ -991,19 +1070,19 @@ class App:
         with self.manager.lock:
             self.manager.jobs = [j for j in self.manager.jobs if j.state != J.DONE]
 
-    def _apply_icon(self):
-        import sys
-        bases = [getattr(sys, "_MEIPASS", None), os.path.dirname(os.path.dirname(os.path.abspath(__file__)))]
-        for base in bases:
-            if not base:
-                continue
-            path = os.path.join(base, "ico", "TwitchVodRecorder.ico")
-            if os.path.isfile(path):
-                try:
-                    self.root.iconbitmap(path)
-                except tk.TclError:
-                    pass
-                return
+    def _apply_icon(self, window=None):
+        path = self._icon_path
+        if not path:
+            return
+        if window is None or window is self.root:
+            try:
+                self.root.iconbitmap(default=path)
+                self.root.iconbitmap(path)
+            except tk.TclError:
+                pass
+        if self._win_icons == (None, None):
+            self._win_icons = _load_window_icons(path)
+        _apply_win32_icon(window or self.root, *self._win_icons)
 
     # ---- 設定 ----
     def choose_folder(self):
@@ -1056,6 +1135,9 @@ class App:
     def toggle_autostart(self):
         try:
             system.set_autostart(self.autostart.get())
+            self.message.configure(
+                text="已設定開機時在背景啟動（工作排程器）" if self.autostart.get() else "已取消開機時在背景啟動"
+            )
         except OSError as error:
             messagebox.showerror(TITLE, f"無法變更開機啟動: {error}", parent=self.root)
             self.autostart.set(system.autostart_enabled())
@@ -1076,6 +1158,7 @@ class App:
     def show(self):
         self.hidden = False
         self.root.deiconify()
+        self._apply_icon(self.root)
         self.root.lift()
         self.root.focus_force()
 
@@ -1093,6 +1176,10 @@ class App:
         system.keep_awake(False)
         self.tray.close()
         self.root.destroy()
+        for handle in self._win_icons:
+            if handle:
+                _user32.DestroyIcon(handle)
+        self._win_icons = (None, None)
 
     # ---- 定時更新 ----
     def tick(self):
