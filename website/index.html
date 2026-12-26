@@ -133,8 +133,9 @@
       <nav class="hidden items-center gap-7 text-[0.94rem] font-medium text-lkMuted md:flex" aria-label="主要導覽">
         <a href="#features" class="transition-colors hover:text-white">核心功能</a>
         <a href="#recovery" class="transition-colors hover:text-white">原音修復</a>
-        <a href="#workflow" class="transition-colors hover:text-white">使用流程</a>
         <a href="#faq" class="transition-colors hover:text-white">常見問題</a>
+        <a href="#feedback" class="transition-colors hover:text-white">問題回報</a>
+        <a href="#donate" class="transition-colors hover:text-white">贊助支持</a>
       </nav>
 
       <!-- CTA Button -->
@@ -168,7 +169,7 @@
 
         <!-- Primary Action Buttons -->
         <div class="mt-8 flex flex-wrap justify-center gap-3.5">
-          <a href="downloads/LiveKeeper-v1.0.0-win64.zip" download class="inline-flex items-center justify-center gap-2.5 rounded-xl bg-gradient-to-br from-[#9146ff] to-[#6d28d9] px-6 py-3.5 text-[0.95rem] font-semibold text-white shadow-[0_10px_30px_-8px_rgba(145,70,255,0.75)] transition-all hover:-translate-y-0.5 hover:shadow-[0_14px_36px_-6px_rgba(145,70,255,0.92)]">
+          <a href="https://github.com/yuzon7/LiveKeeper/releases/download/v1.0.0/LiveKeeper-v1.0.0-win64.zip" class="inline-flex items-center justify-center gap-2.5 rounded-xl bg-gradient-to-br from-[#9146ff] to-[#6d28d9] px-6 py-3.5 text-[0.95rem] font-semibold text-white shadow-[0_10px_30px_-8px_rgba(145,70,255,0.75)] transition-all hover:-translate-y-0.5 hover:shadow-[0_14px_36px_-6px_rgba(145,70,255,0.92)]">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
               <polyline points="7 10 12 15 17 10" />
@@ -576,7 +577,7 @@
           Windows 10 / 11 免安裝便攜版，解壓縮即可使用。設定檔與暫存目錄完全由你掌控。
         </p>
         <div class="mt-8 flex flex-wrap justify-center gap-3.5">
-          <a href="downloads/LiveKeeper-v1.0.0-win64.zip" download id="download-link" class="inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-br from-[#9146ff] to-[#6d28d9] px-6 py-3.5 text-[0.95rem] font-semibold text-white shadow-[0_10px_30px_-8px_rgba(145,70,255,0.75)] transition-all hover:-translate-y-0.5 hover:shadow-[0_14px_36px_-6px_rgba(145,70,255,0.92)]">
+          <a href="https://github.com/yuzon7/LiveKeeper/releases/download/v1.0.0/LiveKeeper-v1.0.0-win64.zip" id="download-link" class="inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-br from-[#9146ff] to-[#6d28d9] px-6 py-3.5 text-[0.95rem] font-semibold text-white shadow-[0_10px_30px_-8px_rgba(145,70,255,0.75)] transition-all hover:-translate-y-0.5 hover:shadow-[0_14px_36px_-6px_rgba(145,70,255,0.92)]">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
               <polyline points="7 10 12 15 17 10" />
@@ -592,7 +593,78 @@
           <div class="flex justify-between gap-4 py-1"><span>檔案</span><span class="font-semibold text-white">LiveKeeper-v1.0.0-win64.zip · 42.9 MB</span></div>
           <div class="flex justify-between gap-4 py-1"><span>支援系統</span><span class="font-semibold text-white">Windows 10 / 11 (64-bit)</span></div>
           <div class="flex justify-between gap-4 py-1"><span>內含</span><span class="font-semibold text-lkGreen">LiveKeeper.exe + FFmpeg，免安裝</span></div>
-          <div class="flex flex-col gap-1 py-1 sm:flex-row sm:justify-between sm:gap-4"><span class="shrink-0">SHA-256</span><code class="break-all font-mono text-[0.7rem] text-white/80">420511434B2DEAC34B79BB3484FAA08D01445FF30047796299A20471BF3559A2</code></div>
+          <div class="flex flex-col gap-1 py-1 sm:flex-row sm:justify-between sm:gap-4"><span class="shrink-0">SHA-256</span><code id="zip-sha256" class="break-all font-mono text-[0.7rem] text-white/80">CA01E30BC07693A79C13026996636B50E64891892B327E426D614CDC7D1503EA</code></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Feedback / Bug Report Section -->
+    <section id="feedback" class="pt-20 sm:pt-24">
+      <div class="mx-auto w-[min(100%-32px,1180px)]">
+        <div class="mx-auto mb-10 max-w-[680px] text-center">
+          <div class="mb-2.5 text-xs font-bold uppercase tracking-[0.12em] text-lkPurpleBright">Feedback</div>
+          <h2 class="text-3xl font-extrabold leading-tight tracking-tight text-white sm:text-4xl">問題回報與功能許願</h2>
+          <p class="mt-3.5 text-base text-lkMuted">遇到異常、無法錄製或有好點子嗎？填寫下方表單，送出後會自動開啟 GitHub Issue 頁面（需登入 GitHub）。</p>
+        </div>
+
+        <form id="feedback-form" class="mx-auto max-w-[760px] rounded-[22px] border border-white/[0.08] bg-[#18181d]/85 p-6 backdrop-blur-md sm:p-8">
+          <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <label class="block">
+              <span class="mb-1.5 block text-xs font-semibold text-lkMuted">回報類型</span>
+              <select id="fb-type" class="w-full rounded-xl border border-white/10 bg-[#0e0e12] px-3.5 py-2.5 text-sm text-white outline-none transition focus:border-lkPurple">
+                <option value="bug">軟體錯誤 / Bug</option>
+                <option value="feature">功能建議</option>
+                <option value="other">其他問題</option>
+              </select>
+            </label>
+            <label class="block">
+              <span class="mb-1.5 block text-xs font-semibold text-lkMuted">軟體版本</span>
+              <input id="fb-version" type="text" value="v1.0.0" placeholder="例如 v1.0.0" class="w-full rounded-xl border border-white/10 bg-[#0e0e12] px-3.5 py-2.5 text-sm text-white outline-none transition focus:border-lkPurple" />
+            </label>
+          </div>
+
+          <label class="mt-4 block">
+            <span class="mb-1.5 block text-xs font-semibold text-lkMuted">問題摘要 *</span>
+            <input id="fb-title" type="text" required maxlength="120" placeholder="例如：重開機後某個 VOD 沒有自動續傳" class="w-full rounded-xl border border-white/10 bg-[#0e0e12] px-3.5 py-2.5 text-sm text-white outline-none transition focus:border-lkPurple" />
+          </label>
+
+          <label class="mt-4 block">
+            <span class="mb-1.5 block text-xs font-semibold text-lkMuted">詳細說明 / 錯誤訊息（可貼上 error.log） *</span>
+            <textarea id="fb-body" required rows="5" placeholder="請描述發生步驟、頻道狀況或相關錯誤訊息…" class="w-full resize-y rounded-xl border border-white/10 bg-[#0e0e12] px-3.5 py-2.5 text-sm text-white outline-none transition focus:border-lkPurple"></textarea>
+          </label>
+
+          <div class="mt-5 flex flex-wrap items-center justify-between gap-3">
+            <span class="text-xs text-lkMuted">送出後將前往 github.com/yuzon7/LiveKeeper/issues</span>
+            <button type="submit" class="inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-br from-[#9146ff] to-[#6d28d9] px-5 py-2.5 text-sm font-semibold text-white shadow-[0_10px_28px_-8px_rgba(145,70,255,0.7)] transition hover:-translate-y-0.5 hover:brightness-110">
+              送出回報到 GitHub
+            </button>
+          </div>
+        </form>
+      </div>
+    </section>
+
+    <!-- Donate / Support Section -->
+    <section id="donate" class="pt-20 sm:pt-24">
+      <div class="mx-auto w-[min(100%-32px,1180px)]">
+        <div class="mx-auto max-w-[760px] rounded-[24px] border border-lkPurple/35 bg-[#141419]/90 p-7 text-center backdrop-blur-md sm:p-10" style="background-image: radial-gradient(ellipse 70% 80% at 50% 0%, rgba(145, 70, 255, 0.2), transparent 72%);">
+          <div class="mb-2.5 text-xs font-bold uppercase tracking-[0.12em] text-lkPurpleBright">Support</div>
+          <h2 class="text-2xl font-extrabold tracking-tight text-white sm:text-3xl">喜歡 LiveKeeper？請我喝杯咖啡</h2>
+          <p class="mx-auto mt-3 max-w-[540px] text-sm leading-relaxed text-lkMuted sm:text-base">
+            LiveKeeper 完全免費、無廣告。如果這個小工具幫你留住了重要的直播原音，歡迎透過 USDT 贊助支持持續開發與維護。
+          </p>
+
+          <div class="mx-auto mt-6 max-w-[580px] rounded-2xl border border-white/[0.08] bg-[#0e0e12] p-5 text-left">
+            <div class="mb-2 flex items-center justify-between gap-2 text-xs">
+              <span class="font-bold text-lkGreen">USDT · BEP-20（BNB Smart Chain）</span>
+              <span class="rounded-full border border-amber-400/30 bg-amber-400/10 px-2.5 py-0.5 text-[0.7rem] font-semibold text-amber-300">請勿使用 ERC-20 / TRC-20</span>
+            </div>
+            <div class="flex flex-col gap-3 sm:flex-row sm:items-center">
+              <code id="usdt-address" class="flex-1 break-all rounded-xl border border-white/[0.08] bg-[#18181d] px-3.5 py-2.5 font-mono text-xs text-white sm:text-[0.82rem]">0x5ef8a29676e977e80b035e4faccb16804a79fde0</code>
+              <button type="button" id="copy-usdt" class="shrink-0 rounded-xl bg-gradient-to-br from-[#9146ff] to-[#6d28d9] px-4 py-2.5 text-sm font-semibold text-white transition hover:brightness-110">
+                複製地址
+              </button>
+            </div>
+          </div>
         </div>
       </div>
     </section>
@@ -709,6 +781,62 @@
             item.setAttribute('data-open', String(!isOpen));
           });
         });
+
+        // 4. Auto-fill app version from EXE link (?v=...)
+        const params = new URLSearchParams(window.location.search);
+        const verParam = params.get('v');
+        const verInput = document.getElementById('fb-version');
+        if (verParam && verInput) {
+          verInput.value = verParam.startsWith('v') ? verParam : 'v' + verParam;
+        }
+
+        // 5. Feedback form -> pre-filled GitHub Issue
+        const fbForm = document.getElementById('feedback-form');
+        if (fbForm) {
+          fbForm.addEventListener('submit', (e) => {
+            e.preventDefault();
+            const type = document.getElementById('fb-type').value;
+            const version = (document.getElementById('fb-version').value || 'v1.0.0').trim();
+            const title = document.getElementById('fb-title').value.trim();
+            const body = document.getElementById('fb-body').value.trim();
+            const typeLabels = { bug: '[Bug]', feature: '[建議]', other: '[問題]' };
+            const ghTitle = `${typeLabels[type] || '[回報]'} ${title}`;
+            const ghBody = [
+              `### 軟體版本`,
+              version,
+              ``,
+              `### 問題說明 / 步驟`,
+              body,
+              ``,
+              `### 系統環境`,
+              navigator.userAgent
+            ].join('\n');
+            const url = `https://github.com/yuzon7/LiveKeeper/issues/new?title=${encodeURIComponent(ghTitle)}&body=${encodeURIComponent(ghBody)}`;
+            window.open(url, '_blank', 'noopener,noreferrer');
+          });
+        }
+
+        // 6. Copy BEP-20 USDT address
+        const copyBtn = document.getElementById('copy-usdt');
+        const addrEl = document.getElementById('usdt-address');
+        if (copyBtn && addrEl) {
+          copyBtn.addEventListener('click', async () => {
+            const addr = addrEl.textContent.trim();
+            try {
+              await navigator.clipboard.writeText(addr);
+            } catch {
+              const tmp = document.createElement('textarea');
+              tmp.value = addr;
+              document.body.appendChild(tmp);
+              tmp.select();
+              document.execCommand('copy');
+              tmp.remove();
+            }
+            const original = copyBtn.textContent;
+            copyBtn.textContent = '已複製 ✓';
+            setTimeout(() => { copyBtn.textContent = original; }, 2000);
+          });
+        }
       } catch (err) {
         console.error('LiveKeeper UI initialization error:', err);
       }

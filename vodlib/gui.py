@@ -5,6 +5,7 @@ import shutil
 import subprocess
 import threading
 import tkinter as tk
+import webbrowser
 from datetime import datetime, timezone
 from tkinter import filedialog, font, messagebox, ttk
 
@@ -282,6 +283,7 @@ class App:
         box = ttk.Combobox(footer, textvariable=self.theme, values=list(theme.THEMES), state="readonly", width=11)
         box.pack(side="left")
         box.bind("<<ComboboxSelected>>", lambda _: (box.selection_clear(), self.change_theme()))
+        ttk.Button(footer, text="回報問題", command=self.open_feedback).pack(side="left", padx=(10, 0))
         self.autostart = tk.BooleanVar(value=system.autostart_enabled())
         ttk.Checkbutton(footer, text="開機時在背景啟動", variable=self.autostart, command=self.toggle_autostart).pack(side="right")
         self.limit = tk.StringVar(value=f"{self.settings.limit_mb:g}")
@@ -885,6 +887,10 @@ class App:
         except OSError as error:
             messagebox.showerror(TITLE, f"無法變更開機啟動: {error}", parent=self.root)
             self.autostart.set(system.autostart_enabled())
+
+    def open_feedback(self):
+        """開啟官網問題回報區，並自動帶入目前軟體版本號。"""
+        webbrowser.open(f"https://livekeeper.gg/?v={__version__}#feedback")
 
     # ---- 視窗與系統匣 ----
     def hide(self):
