@@ -1,29 +1,51 @@
 """圖形介面。只在主執行緒操作 Tk；背景任務的狀態以定時輪詢取得。"""
 import ctypes
+import logging
 import os
 import re
-import shutil
 import subprocess
 import sys
 import threading
+import time
 import tkinter as tk
 import webbrowser
+from concurrent.futures import ThreadPoolExecutor
 from ctypes import wintypes
 from datetime import datetime, timezone
 from tkinter import filedialog, font, messagebox, ttk
 
 from . import __version__
 from . import jobs as J
-from . import playlist as pl
-from . import system, theme
-from .twitch import identify
+from . import system, theme, update
+from .dialogs import (
+    TITLE,
+    AuthDialog,
+    ConfirmDialog,
+    bar,
+    clock,
+    eta_text,
+    ranges_text,
+    report_text,
+    size_text,
+)
+from .net import Client, HttpStatusError, NetworkError
 from .tray import Tray
+from .twitch import Twitch, identify
 
-TITLE = f"LiveKeeper v{__version__}"
 STATE_TEXT = {J.WAITING: "排隊中", J.ANALYZING: "分析中", J.CONFIRM: "等待確認", J.PACKAGING: "封裝中",
               J.PAUSED: "已暫停", J.DONE: "完成", J.ERROR: "失敗"}
 LIMIT_MODES = {"玩遊戲時自動": "game", "手動 (一直限速)": "manual", "關閉": "off"}
+NOTIFY_MODES = {"僅錯誤與警告": "errors", "全部通知": "all", "關閉": "off"}
+NOTIFY_COOLDOWN = 60.0
 CHECK = {True: "☑", False: "☐"}
+
+
+def _logger(name="livekeeper.gui"):
+    try:
+        from . import logs
+        return logs.get_logger(name)
+    except Exception:
+        return logging.getLogger(name)
 
 _user32 = ctypes.WinDLL("user32", use_last_error=True)
 _user32.GetParent.argtypes = [wintypes.HWND]
@@ -97,295 +119,20 @@ def _apply_win32_icon(window, big_icon, small_icon):
         _set_class_long(hwnd, GCLP_HICONSM, small_icon)
 
 
-def clock(seconds):
-    seconds = int(seconds)
-    return f"{seconds // 3600:02}:{seconds // 60 % 60:02}:{seconds % 60:02}"
-
-
-def size_text(value):
-    return f"{value / 1024 ** 3:.2f} GB" if value >= 1024 ** 3 else f"{value / 1024 ** 2:.1f} MB"
-
-
-def eta_text(seconds):
-    if seconds < 0:
-        return "計算中"
-    seconds = int(seconds)
-    return f"{seconds // 3600}時{seconds // 60 % 60:02}分" if seconds >= 3600 else f"{seconds // 60}分{seconds % 60:02}秒"
-
-
-def bar(percent):
-    filled = int(min(100, percent) / 10)
-    return "■" * filled + "□" * (10 - filled) + f" {percent:5.1f}%"
-
-
-def ranges_text(segments, limit=12):
-    ranges = pl.time_ranges(segments)
-    lines = ["　".join(f"{clock(a)}-{clock(b)}" for a, b in ranges[i:min(i + 3, limit)]) for i in range(0, min(len(ranges), limit), 3)]
-    if len(ranges) > limit:
-        lines.append(f"…另有 {len(ranges) - limit} 個區間")
-    return "\n".join(lines)
-
-
-def report_text(job, save_dir, target=""):
-    """下載前的確認資訊與消音修復報告。回傳 [(文字, 樣式)]。"""
-    report, playlist = job.report, job.playlist
-    out = []
-
-    def add(text, tag=""):
-        out.append((text + "\n", tag))
-
-    if target:
-        add(f"存放資料夾　　{target}")
-    if playlist.quality:
-        add(f"畫質　　　　　{playlist.quality}")
-    add(f"影片總時長　　{clock(playlist.seconds)}")
-    add(f"預估檔案大小　{size_text(report.bytes) if report.bytes else '未知'}")
-    add(f"總片段數量　　{report.total}")
-    try:
-        free = shutil.disk_usage(os.path.splitdrive(os.path.abspath(save_dir))[0] + "\\").free
-        add(f"儲存磁碟剩餘　{size_text(free)}", "" if free > report.bytes else "bad")
-        if free <= report.bytes:
-            add("磁碟空間不足，封裝會失敗", "bad")
-    except OSError:
-        add(f"儲存位置 {save_dir} 目前無法使用", "bad")
-    if not playlist.ended:
-        add("\n正在直播: 會從開台第一秒抓起，並持續錄到關台。", "good")
-    add("\n── 消音修復報告 ──", "head")
-    if not report.marked and not report.locked:
-        add("沒有任何消音片段", "good")
-    else:
-        add(f"清單標記消音　{report.marked} 片")
-        add(f"成功找回原音　{report.recovered} 片 ({report.percent:.1f}%)", "good")
-        add(f"確定無法還原　{len(report.locked)} 片 (將使用消音版)", "bad" if report.locked else "good")
-        if report.locked:
-            add(ranges_text(report.locked), "bad")
-            add("這些片段的原音已被 Twitch 鎖住。下次用「開台自動錄製」，在關台前就抓下來即可避免。", "hint")
-    if report.unknown:
-        add(f"{report.unknown} 片因逾時無法確認，下載時會再試", "hint")
-    if report.missing:
-        add(f"{len(report.missing)} 片連消音版都不存在，影片會略過這些時段:", "bad")
-        add(ranges_text(report.missing), "bad")
-    return out
-
-
-class ConfirmDialog(tk.Toplevel):
-    def __init__(self, app, job):
-        super().__init__(app.root)
-        self.app, self.job = app, job
-        self.title("確認下載")
-        self.transient(app.root)
-        self.resizable(False, False)
-        body = ttk.Frame(self, padding=16)
-        body.pack(fill="both", expand=True)
-        ttk.Label(body, text="檔名").pack(anchor="w")
-        self.name = tk.StringVar(value=job.name)
-        entry = ttk.Entry(body, textvariable=self.name, width=70)
-        entry.pack(fill="x", pady=(2, 10))
-        entry.select_range(0, "end")
-        entry.focus_set()
-        lines = report_text(job, app.manager.settings.save_dir, app.manager.output_dir(job))
-        height = min(24, sum(text.count("\n") for text, _ in lines) + 2)
-        view = tk.Text(body, width=78, height=height, relief="flat", wrap="word", font=app.fonts["body"], padx=8, pady=8)
-        theme.paint_text(view, app.colors, app.fonts)
-        theme.paint_window(self, app.colors)
-        for text, tag in lines:
-            view.insert("end", text, tag)
-        view.configure(state="disabled")
-        view.pack(fill="both", expand=True)
-        buttons = ttk.Frame(body)
-        buttons.pack(fill="x", pady=(12, 0))
-        ttk.Button(buttons, text="開始下載", command=self.start).pack(side="right")
-        ttk.Button(buttons, text="取消", command=self.cancel).pack(side="right", padx=8)
-        if len(app.waiting_confirm()) > 1:
-            ttk.Button(buttons, text="全部開始 (使用預設檔名)", command=self.start_all).pack(side="left")
-        self.bind("<Return>", lambda _: self.start())
-        self.bind("<Escape>", lambda _: self.cancel())
-        self.protocol("WM_DELETE_WINDOW", self.cancel)
-        app._apply_icon(self)
-
-    def start(self):
-        self.app.manager.confirm(self.job, self.name.get())
-        self.close()
-
-    def start_all(self):
-        self.app.manager.confirm(self.job, self.name.get())
-        for job in self.app.waiting_confirm():
-            self.app.manager.confirm(job, job.name)
-        self.close()
-
-    def cancel(self):
-        self.app.manager.discard(self.job)
-        self.close()
-
-    def close(self):
-        self.app.dialog = None
-        self.destroy()
-
-
-class AuthDialog(tk.Toplevel):
-    """選填的 Twitch auth-token 設定視窗，用於合法存取自己有訂閱權限的 VOD。"""
-
-    CONSOLE_CMD = 'copy(document.cookie.match(/(?:^|; )auth-token=([^;]+)/)?.[1] || "尚未登入或找不到 auth-token")'
-
-    def __init__(self, app):
-        super().__init__(app.root)
-        self.app = app
-        self.title("Twitch 帳號授權（選填）")
-        self.transient(app.root)
-        self.resizable(False, False)
-        self.grab_set()
-        theme.paint_window(self, app.colors)
-        body = ttk.Frame(self, padding=16)
-        body.pack(fill="both", expand=True)
-
-        ttk.Label(
-            body,
-            text="僅用於透過 Twitch 官方 API 存取您已訂閱頻道的 VOD（公開直播與公開 VOD 免填）。",
-            wraplength=int(520 * app.scale),
-            justify="left",
-        ).pack(anchor="w")
-
-        guide = ttk.Frame(body)
-        guide.pack(fill="x", pady=(10, 6))
-        ttk.Button(guide, text="1. 開啟 Twitch", command=self.open_twitch).pack(side="left")
-        ttk.Button(guide, text="2. 複製指令", command=self.copy_console_cmd).pack(side="left", padx=(6, 0))
-        ttk.Button(guide, text="3. 從剪貼簿貼上", command=self.paste_token).pack(side="left", padx=(6, 0))
-
-        ttk.Label(
-            body,
-            style="Hint.TLabel",
-            text="快速步驟：① 開啟 Twitch 並確認已登入 → ② 點「複製指令」，在瀏覽器按 F12 切到 Console（若瀏覽器阻擋貼上，請先輸入 allow pasting 或「允許貼上」並按 Enter）→ ③ 貼上指令按 Enter 後，回來點「從剪貼簿貼上」並按「驗證並儲存」。",
-            wraplength=int(520 * app.scale),
-            justify="left",
-        ).pack(anchor="w", pady=(2, 2))
-        ttk.Label(
-            body,
-            style="Hint.TLabel",
-            text="（也支援手動查詢：F12 → Application / 儲存空間 → Cookies → auth-token。權杖僅存於本機 settings.json，只傳送至 Twitch 官方 API，請勿分享給他人。）",
-            wraplength=int(520 * app.scale),
-            justify="left",
-        ).pack(anchor="w", pady=(0, 10))
-
-        ttk.Label(body, text="auth-token").pack(anchor="w")
-        row = ttk.Frame(body)
-        row.pack(fill="x", pady=(4, 8))
-        self.token = tk.StringVar(value=app.settings.auth_token)
-        self.entry = ttk.Entry(row, textvariable=self.token, width=52, show="•")
-        self.entry.pack(side="left", fill="x", expand=True)
-        self.show_var = tk.BooleanVar(value=False)
-        ttk.Checkbutton(row, text="顯示", variable=self.show_var, command=self._toggle_show).pack(side="left", padx=(8, 0))
-        self.entry.focus_set()
-
-        self.status = ttk.Label(body, text="", style="Hint.TLabel", wraplength=int(520 * app.scale), justify="left")
-        self.status.pack(anchor="w", pady=(0, 10))
-
-        buttons = ttk.Frame(body)
-        buttons.pack(fill="x")
-        self.clear_btn = ttk.Button(buttons, text="清除授權", command=self.clear)
-        self.clear_btn.pack(side="left")
-        self.save_btn = ttk.Button(buttons, text="驗證並儲存", command=self.save)
-        self.save_btn.pack(side="right")
-        ttk.Button(buttons, text="取消", command=self.destroy).pack(side="right", padx=(0, 8))
-
-        self.bind("<Return>", lambda _: self.save())
-        self.bind("<Escape>", lambda _: self.destroy())
-        app._apply_icon(self)
-
-    @staticmethod
-    def _extract_token(text):
-        """從純文字、OAuth 前綴或整串 Cookie 中自動擷取 auth-token。"""
-        raw = (text or "").strip().strip("\"'")
-        match = re.search(r"auth-token\s*=\s*([^;\s\"']+)", raw, re.I)
-        if match:
-            raw = match[1].strip()
-        if raw.lower().startswith("oauth "):
-            raw = raw[6:].strip()
-        return raw.rstrip(";").strip("\"'")
-
-    def open_twitch(self):
-        webbrowser.open("https://www.twitch.tv")
-        self.status.configure(text="已開啟 Twitch，確認登入後可按「2. 複製指令」。")
-
-    def copy_console_cmd(self):
-        self.clipboard_clear()
-        self.clipboard_append(self.CONSOLE_CMD)
-        self.update_idletasks()
-        self.status.configure(text="已複製指令！在 Twitch 按 F12 → Console 貼上按 Enter；若出現警告擋貼上，請先輸入 allow pasting（或「允許貼上」）按 Enter 後再貼上。")
-
-    def paste_token(self):
-        try:
-            content = self.clipboard_get()
-        except tk.TclError:
-            self.status.configure(text="剪貼簿是空的，請先在瀏覽器複製 auth-token。")
-            return
-        extracted = self._extract_token(content)
-        if not extracted or "尚未登入" in extracted or "document.cookie" in extracted:
-            self.status.configure(text="剪貼簿內容不是有效的 auth-token，請確認已在瀏覽器登入 Twitch。")
-            return
-        self.token.set(extracted)
-        self.status.configure(text="已自動填入 auth-token，請按「驗證並儲存」。")
-
-    def _toggle_show(self):
-        self.entry.configure(show="" if self.show_var.get() else "•")
-
-    def _set_busy(self, busy):
-        state = "disabled" if busy else "normal"
-        self.save_btn.configure(state=state)
-        self.clear_btn.configure(state=state)
-        self.entry.configure(state=state)
-
-    def clear(self):
-        self.app.settings.auth_token = ""
-        self.app.settings.save()
-        self.app.update_auth_label()
-        self.app.manager.on_auth_changed()
-        self.destroy()
-
-    def save(self):
-        raw = self._extract_token(self.token.get())
-        if not raw:
-            self.clear()
-            return
-        self.token.set(raw)
-        self._set_busy(True)
-        self.status.configure(text="正在向 Twitch 驗證 auth-token…")
-
-        def worker():
-            try:
-                user = self.app.manager.twitch.whoami(raw)
-                err = ""
-            except Exception as error:
-                user = None
-                err = f"驗證失敗: {error}"
-
-            def done():
-                if not self.winfo_exists():
-                    return
-                self._set_busy(False)
-                if user:
-                    login, name = user
-                    self.app.settings.auth_token = raw
-                    self.app.settings.save()
-                    self.app.update_auth_label()
-                    self.app.manager.on_auth_changed()
-                    label = name if name.lower() == login else f"{name} ({login})"
-                    messagebox.showinfo(TITLE, f"授權成功！\n已登入帳號：{label}", parent=self)
-                    self.destroy()
-                else:
-                    self.status.configure(text=err or "auth-token 無效或已過期，請重新複製後再試。")
-
-            self.after(0, done)
-
-        threading.Thread(target=worker, daemon=True).start()
-
-
 class App:
     def __init__(self, manager, hidden=False):
         self.manager, self.settings = manager, manager.settings
         self.dialog, self.awake, self.hidden, self.told_hidden = None, False, False, False
         self._auth_prompted = set()
+        self._auth_expired = False
+        self._auth_label_expired = False
+        self._update_available = None
+        self._update_shown = False
+        self._notified_at = {}
+        self._avatar_lock = threading.Lock()
         self.quitting = False
         self.root = tk.Tk()
+        self.root.report_callback_exception = self._report_tk_exception
         self.root.title(TITLE)
         self._icon_path = _find_icon_path()
         self._win_icons = (None, None)
@@ -400,17 +147,77 @@ class App:
         self.apply_theme()
         self._apply_icon(self.root)
         self.root.protocol("WM_DELETE_WINDOW", self.hide)
-        self.root.bind("<KeyPress-q>", self._quit_key)
-        self.root.bind("<KeyPress-Q>", self._quit_key)
-        self.tray = Tray(TITLE)
+        self.root.bind("<Control-q>", self._quit_key)
+        self.root.bind("<Control-Q>", self._quit_key)
+        try:
+            self.tray = Tray(TITLE, on_endsession=self._on_endsession)
+        except TypeError:
+            self.tray = Tray(TITLE)
         if hidden and self.tray.visible:
             self.hide()
         self.refresh_streamers()
+        self._start_update_check()
+        self._start_auth_check()
         self.tick()
+
+    def _report_tk_exception(self, exc, val, tb):
+        _logger("livekeeper.gui").error("Tkinter callback error", exc_info=(exc, val, tb))
+
+    def _on_endsession(self):
+        try:
+            self.manager.shutdown()
+        except Exception:
+            _logger("livekeeper.gui").exception("Failed during endsession shutdown")
+
+    def _notify_manager(self, title, text, job=None, level="info"):
+        notify = getattr(self.manager, "notify", None)
+        if callable(notify):
+            notify(title, text, job=job, level=level)
+        else:
+            try:
+                self.manager._notify(title, text, job, level)
+            except TypeError:
+                self.manager._notify(title, text, job)
+
+    def _start_update_check(self):
+        def worker():
+            found = update.check_latest_version(__version__)
+            if found:
+                self._update_available = found
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _start_auth_check(self):
+        token = self.settings.auth_token
+        if not token:
+            return
+
+        def worker():
+            try:
+                with Client(timeout=8) as client:
+                    user = Twitch(client, auth_token=token).whoami()
+            except (NetworkError, HttpStatusError):
+                return
+            except Exception:
+                return
+            if user is None and self.settings.auth_token == token:
+                self._auth_expired = True
+                self._notify_manager(
+                    "Twitch 授權已過期",
+                    "訂閱帳號 auth-token 已失效，請點「帳號授權…」重新設定。",
+                    level="error",
+                )
+
+        threading.Thread(target=worker, daemon=True).start()
 
     def apply_theme(self):
         """套用外觀，包含已經開著的視窗。"""
         self.colors = theme.apply(self.theme.get(), self.fonts, self.scale)
+        ttk.Style().configure("Warn.TLabel", foreground=self.colors["bad"])
+        if hasattr(self, "update_label"):
+            self.update_label.configure(
+                bg=self.colors["window"],
+                fg=self.colors.get("title", self.colors["select"]),
+            )
         pending = [self.root]
         while pending:
             widget = pending.pop()
@@ -521,23 +328,33 @@ class App:
         self.auth_label.pack(side="right", padx=(0, 8))
         self.update_auth_label()
         ttk.Separator(main, orient="horizontal").pack(side="bottom", fill="x", pady=(8, 0))
-        ttk.Label(footer, text="外觀").pack(side="left", padx=(0, 6))
+        ttk.Label(footer, text="外觀").pack(side="left", padx=(0, 4))
         self.theme = tk.StringVar(value=theme.label_for(self.settings.theme))
-        box = ttk.Combobox(footer, textvariable=self.theme, values=list(theme.THEMES), state="readonly", width=11)
+        box = ttk.Combobox(footer, textvariable=self.theme, values=list(theme.THEMES), state="readonly", width=10)
         box.pack(side="left")
         box.bind("<<ComboboxSelected>>", lambda _: (box.selection_clear(), self.change_theme()))
-        ttk.Button(footer, text="回報問題", command=self.open_feedback).pack(side="left", padx=(10, 0))
+        ttk.Label(footer, text="通知").pack(side="left", padx=(8, 4))
+        current_notify = getattr(self.settings, "notify_mode", "errors")
+        self.notify_mode = tk.StringVar(
+            value=next((k for k, v in NOTIFY_MODES.items() if v == current_notify), "僅錯誤與警告")
+        )
+        notify_box = ttk.Combobox(footer, textvariable=self.notify_mode, values=list(NOTIFY_MODES), state="readonly", width=12)
+        notify_box.pack(side="left")
+        notify_box.bind("<<ComboboxSelected>>", lambda _: (notify_box.selection_clear(), self.save_notify_mode()))
+        ttk.Button(footer, text="回報問題", command=self.open_feedback).pack(side="left", padx=(8, 0))
+        self.update_label = tk.Label(footer, text="", cursor="hand2", font=self.fonts["body"])
+        self.update_label.bind("<Button-1>", lambda _: self.open_update_url())
         self.autostart = tk.BooleanVar(value=system.autostart_enabled())
         ttk.Checkbutton(footer, text="開機時在背景啟動", variable=self.autostart, command=self.toggle_autostart).pack(side="right")
         self.limit = tk.StringVar(value=f"{self.settings.limit_mb:g}")
         self.limit_mode = tk.StringVar(value=next((k for k, v in LIMIT_MODES.items() if v == self.settings.limit_mode), "玩遊戲時自動"))
-        ttk.Label(footer, text="MB/s").pack(side="right", padx=(4, 18))
+        ttk.Label(footer, text="MB/s").pack(side="right", padx=(4, 12))
         self.limit_box = ttk.Spinbox(footer, textvariable=self.limit, from_=1, to=200, increment=1, width=6, command=self.save_limit)
         self.limit_box.pack(side="right")
         self.limit_box.bind("<FocusOut>", lambda _: self.save_limit())
         self.limit_box.bind("<Return>", lambda _: self.save_limit())
-        ttk.Label(footer, text="上限").pack(side="right", padx=(10, 4))
-        modes = ttk.Combobox(footer, textvariable=self.limit_mode, values=list(LIMIT_MODES), state="readonly", width=15)
+        ttk.Label(footer, text="上限").pack(side="right", padx=(8, 4))
+        modes = ttk.Combobox(footer, textvariable=self.limit_mode, values=list(LIMIT_MODES), state="readonly", width=14)
         modes.pack(side="right")
         modes.bind("<<ComboboxSelected>>", lambda _: (modes.selection_clear(), self.save_limit()))
         ttk.Label(footer, text="限速").pack(side="right", padx=4)
@@ -548,7 +365,7 @@ class App:
         buttons = ttk.Frame(main)
         buttons.pack(side="bottom", fill="x", pady=(8, 0))
         self.buttons = {}
-        for key, text, command in (("stop", "停止 (Q)", self.stop_job), ("resume", "繼續", self.resume_job),
+        for key, text, command in (("stop", "停止 (Ctrl+Q)", self.stop_job), ("resume", "繼續", self.resume_job),
                                    ("keep", "保留並合併", self.keep_job), ("discard", "刪除", self.discard_job),
                                    ("up", "↑", lambda: self.move_job(-1)), ("down", "↓", lambda: self.move_job(1)),
                                    ("open", "開啟資料夾", self.open_job), ("report", "修復報告", self.show_report)):
@@ -572,8 +389,18 @@ class App:
         self._box_edges = [tk.Frame(self.tasks, bd=0, highlightthickness=0) for _ in range(4)]
 
     # ---- 直播主 ----
+    def _snapshot_streamers(self):
+        snap = getattr(self.settings, "snapshot_streamers", None)
+        return snap() if callable(snap) else list(self.settings.streamers)
+
+    def _update_streamers(self, mutator):
+        updater = getattr(self.settings, "update_streamers", None)
+        if callable(updater):
+            return updater(mutator)
+        return mutator(self.settings.streamers)
+
     def refresh_streamers(self):
-        wanted = {s.login: s for s in self.settings.streamers}
+        wanted = {s.login: s for s in self._snapshot_streamers()}
         for login in self.streamers.get_children():
             if login not in wanted:
                 self.streamers.delete(login)
@@ -591,16 +418,29 @@ class App:
 
     def _toggle_cell(self, event):
         login, column = self.streamers.identify_row(event.y), self.streamers.identify_column(event.x)
-        streamer = next((s for s in self.settings.streamers if s.login == login), None)
-        if not streamer or column not in ("#3", "#4"):
+        if not login or column not in ("#3", "#4"):
             return
-        if column == "#3":
-            streamer.record = not streamer.record
-            if streamer.record:
-                self.manager.forget_live(login)
-        else:
-            streamer.vod = not streamer.vod
-            streamer.since = datetime.now(timezone.utc).isoformat() if streamer.vod else ""
+        toggled_record_on = False
+        found = False
+
+        def mutate(items):
+            nonlocal toggled_record_on, found
+            streamer = next((s for s in items if s.login == login), None)
+            if not streamer:
+                return
+            found = True
+            if column == "#3":
+                streamer.record = not streamer.record
+                toggled_record_on = streamer.record
+            else:
+                streamer.vod = not streamer.vod
+                streamer.since = datetime.now(timezone.utc).isoformat() if streamer.vod else ""
+
+        self._update_streamers(mutate)
+        if not found:
+            return
+        if toggled_record_on:
+            self.manager.forget_live(login)
         self.settings.save()
         self.refresh_streamers()
         self.manager.poll_soon()
@@ -610,12 +450,19 @@ class App:
         if not chosen or delta not in (-1, 1):
             return
         login = chosen[0]
-        items = self.settings.streamers
-        idx = next((i for i, s in enumerate(items) if s.login == login), -1)
-        other = idx + delta
-        if idx < 0 or not 0 <= other < len(items):
+        moved = False
+
+        def swap(items):
+            nonlocal moved
+            idx = next((i for i, s in enumerate(items) if s.login == login), -1)
+            other = idx + delta
+            if 0 <= idx and 0 <= other < len(items):
+                items[idx], items[other] = items[other], items[idx]
+                moved = True
+
+        self._update_streamers(swap)
+        if not moved:
             return
-        items[idx], items[other] = items[other], items[idx]
         self.settings.save()
         self.refresh_streamers()
 
@@ -628,30 +475,40 @@ class App:
         if not row or column in ("#3", "#4"):
             self._streamer_drag = None
             return
-        self._streamer_drag = (row, event.y, False)
+        self._streamer_drag = [row, event.y, False, False]  # [login, y0, dragging, moved]
 
     def _streamer_drag_motion(self, event):
         if not self._streamer_drag:
             return
-        login, y0, dragging = self._streamer_drag
+        login, y0, dragging, _moved = self._streamer_drag
         if not dragging and abs(event.y - y0) < 6:
             return
-        self._streamer_drag = (login, y0, True)
+        self._streamer_drag[2] = True
         target = self.streamers.identify_row(event.y)
         if not target or target == login:
             return
-        items = self.settings.streamers
-        src = next((i for i, s in enumerate(items) if s.login == login), -1)
-        dst = next((i for i, s in enumerate(items) if s.login == target), -1)
-        if src >= 0 and dst >= 0 and src != dst:
-            item = items.pop(src)
-            items.insert(dst, item)
-            self.settings.save()
+        changed = False
+
+        def reorder(items):
+            nonlocal changed
+            src = next((i for i, s in enumerate(items) if s.login == login), -1)
+            dst = next((i for i, s in enumerate(items) if s.login == target), -1)
+            if src >= 0 and dst >= 0 and src != dst:
+                item = items.pop(src)
+                items.insert(dst, item)
+                changed = True
+
+        self._update_streamers(reorder)
+        if changed:
+            self._streamer_drag[3] = True
             self.refresh_streamers()
             self.streamers.selection_set(login)
 
     def _streamer_drag_end(self, _event):
+        drag = self._streamer_drag
         self._streamer_drag = None
+        if drag and drag[3]:
+            self.settings.save()
 
     def _on_streamer_key(self, event):
         if event.keysym in ("Up", "Down", "Return", "Escape", "Tab", "Shift_L", "Shift_R", "Control_L", "Control_R"):
@@ -666,18 +523,20 @@ class App:
             return
         self._suggest_after = self.root.after(220, lambda q=text: self._start_suggest(q))
 
-    def _fetch_avatar_png(self, url, size):
+    def _fetch_avatar_png(self, url, size, client=None):
         if not url:
             return None
-        cached = self._avatar_cache.get(url)
+        with self._avatar_lock:
+            cached = self._avatar_cache.get(url)
         if cached is not None:
             return cached or None
+        own_client = client is None
+        http_client = Client(timeout=5) if own_client else client
         try:
-            raw, _ = self.manager.twitch.client.get(url)
+            raw, _ = http_client.get(url)
             if not raw:
-                self._avatar_cache[url] = b""
-                return None
-            if raw.startswith(b"\x89PNG"):
+                data = b""
+            elif raw.startswith(b"\x89PNG"):
                 data = raw
             else:
                 result = subprocess.run(
@@ -686,13 +545,18 @@ class App:
                     input=raw, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                     creationflags=subprocess.CREATE_NO_WINDOW, timeout=5)
                 data = result.stdout if result.returncode == 0 and result.stdout.startswith(b"\x89PNG") else b""
-            if len(self._avatar_cache) > 120:
-                self._avatar_cache.clear()
-            self._avatar_cache[url] = data
+            with self._avatar_lock:
+                if len(self._avatar_cache) > 120:
+                    self._avatar_cache.clear()
+                self._avatar_cache[url] = data
             return data or None
         except Exception:
-            self._avatar_cache[url] = b""
+            with self._avatar_lock:
+                self._avatar_cache[url] = b""
             return None
+        finally:
+            if own_client:
+                http_client.close()
 
     def _start_suggest(self, query):
         self._suggest_after = None
@@ -702,16 +566,50 @@ class App:
 
         def worker():
             try:
-                found = self.manager.twitch.search_channels(query)
+                with Client(timeout=6) as search_client:
+                    found = Twitch(search_client).search_channels(query)
             except Exception:
                 found = []
-            # 先把文字與直播狀態送給 UI，同時抓取並轉換頭像
+            if seq != self._suggest_seq:
+                return
+            # 1. 立即回傳文字、直播狀態與已快取頭像，讓下拉選單瞬間出現不卡打字
+            initial = []
+            missing_urls = []
+            with self._avatar_lock:
+                for login, label, is_live, avatar_url in found:
+                    cached = self._avatar_cache.get(avatar_url) if avatar_url else None
+                    png = cached or None if cached is not None else None
+                    initial.append((login, label, is_live, png))
+                    if avatar_url and cached is None and avatar_url not in missing_urls:
+                        missing_urls.append(avatar_url)
+            self._suggest_result = (seq, initial)
+            if not missing_urls or seq != self._suggest_seq:
+                return
+            # 2. 背景併行抓取缺少的頭像，抓到後再平滑補上
+            fetched = {}
+            with Client(timeout=5) as avatar_client:
+                with ThreadPoolExecutor(max_workers=4) as pool:
+                    futures = {
+                        pool.submit(self._fetch_avatar_png, url, avatar_size, avatar_client): url
+                        for url in missing_urls
+                    }
+                    for fut, url in futures.items():
+                        if seq != self._suggest_seq:
+                            break
+                        try:
+                            fetched[url] = fut.result()
+                        except Exception:
+                            fetched[url] = None
+            if seq != self._suggest_seq or not any(fetched.values()):
+                return
             enriched = []
-            for entry in found:
-                login, label, is_live, avatar_url = entry
-                png = self._fetch_avatar_png(avatar_url, avatar_size)
-                enriched.append((login, label, is_live, png))
-            self._suggest_result = (seq, enriched)
+            with self._avatar_lock:
+                for login, label, is_live, avatar_url in found:
+                    cached = self._avatar_cache.get(avatar_url) if avatar_url else None
+                    png = cached or None if cached is not None else fetched.get(avatar_url)
+                    enriched.append((login, label, is_live, png))
+            if seq == self._suggest_seq:
+                self._suggest_result = (seq, enriched)
 
         threading.Thread(target=worker, daemon=True).start()
 
@@ -747,10 +645,12 @@ class App:
             self._hide_suggest()
             return
         c = self.colors
+        same_logins = [it[0] for it in self._suggest_items] == [it[0] for it in items]
+        prev_index = self._suggest_index if same_logins else -1
         self._suggest_items = items
         self._suggest_rows = []
-        self._suggest_photos = []
-        self._suggest_index = -1
+        self._avatar_photos.clear()
+        self._suggest_index = prev_index if 0 <= prev_index < len(items) else -1
         bg = c["field"]
         border = c["border"]
         fg = c["text"]
@@ -828,6 +728,8 @@ class App:
                     bind_events(w)
             self._suggest_rows.append((row, name_lbl, login_lbl, live_lbl))
 
+        if self._suggest_index >= 0:
+            self._paint_suggest_selection()
         self._suggest_win.update_idletasks()
         w = max(self.streamer_entry.winfo_width(), int(380 * self.scale))
         h = container.winfo_reqheight() + 2
@@ -847,6 +749,7 @@ class App:
             self._suggest_win.withdraw()
         self._suggest_items = []
         self._suggest_rows = []
+        self._avatar_photos.clear()
         self._suggest_index = -1
 
     def _suggest_move(self, event):
@@ -884,10 +787,18 @@ class App:
             messagebox.showwarning(TITLE, "請輸入頻道帳號 (英文、數字、底線) 或 twitch.tv/頻道 網址。", parent=self.root)
             return
         login = found[1]
-        if any(s.login == login for s in self.settings.streamers):
+        added = False
+
+        def append_if_missing(items):
+            nonlocal added
+            if not any(s.login == login for s in items):
+                items.append(J.Streamer(login))
+                added = True
+
+        self._update_streamers(append_if_missing)
+        if not added:
             self.new_streamer.set("")
             return
-        self.settings.streamers.append(J.Streamer(login))
         self.settings.save()
         self.manager.forget_live(login)
         self.new_streamer.set("")
@@ -895,8 +806,11 @@ class App:
         self.manager.poll_soon()
 
     def remove_streamer(self):
-        for login in self.streamers.selection():
-            self.settings.streamers = [s for s in self.settings.streamers if s.login != login]
+        selected = set(self.streamers.selection())
+        if not selected:
+            return
+        self._update_streamers(lambda items: items.__setitem__(slice(None), [s for s in items if s.login not in selected]))
+        for login in selected:
             self.manager.status.pop(login, None)
             self.manager.forget_live(login)
         self.settings.save()
@@ -1007,7 +921,24 @@ class App:
         return [j for j in list(self.manager.jobs) if j.state == J.CONFIRM]
 
     def stop_job(self):
-        for job in self.selected_jobs():
+        selected = self.selected_jobs()
+        if not selected:
+            return
+        live_jobs = [j for j in selected if j.live and j.state == J.RUNNING]
+        if live_jobs:
+            label = (
+                f"「{live_jobs[0].name or live_jobs[0].source}」"
+                if len(live_jobs) == 1
+                else f"選取的 {len(live_jobs)} 個進行中直播錄製"
+            )
+            if not messagebox.askyesno(
+                TITLE,
+                f"確定要停止{label}？\n停止後可再按「繼續」或「保留並合併」。",
+                icon="warning",
+                parent=self.root,
+            ):
+                return
+        for job in selected:
             self.manager.request_stop(job)
 
     def _quit_key(self, event):
@@ -1047,7 +978,7 @@ class App:
 
     @staticmethod
     def reveal(path):
-        subprocess.Popen(f'explorer /select,"{path}"')
+        subprocess.Popen(["explorer.exe", f"/select,{os.path.normpath(path)}"])
 
     def show_report(self):
         job = self.selected()
@@ -1109,10 +1040,26 @@ class App:
             self.temp_reset_btn.configure(state="disabled")
 
     def update_auth_label(self):
-        self.auth_label.configure(text="已設定授權" if self.settings.auth_token else "未設定授權")
+        self._auth_label_expired = bool(self._auth_expired and self.settings.auth_token)
+        if self._auth_label_expired:
+            self.auth_label.configure(text="授權已過期", style="Warn.TLabel")
+        elif self.settings.auth_token:
+            self.auth_label.configure(text="已設定授權", style="Hint.TLabel")
+        else:
+            self.auth_label.configure(text="未設定授權", style="Hint.TLabel")
 
     def open_auth_dialog(self):
         AuthDialog(self)
+
+    def save_notify_mode(self):
+        mode = NOTIFY_MODES.get(self.notify_mode.get(), "errors")
+        if getattr(self.settings, "notify_mode", "errors") != mode:
+            self.settings.notify_mode = mode
+            self.settings.save()
+
+    def open_update_url(self):
+        if self._update_available:
+            webbrowser.open(self._update_available[1])
 
     def toggle_by_channel(self):
         self.settings.by_channel = self.by_channel.get()
@@ -1136,7 +1083,7 @@ class App:
         try:
             system.set_autostart(self.autostart.get())
             self.message.configure(
-                text="已設定開機時在背景啟動（工作排程器）" if self.autostart.get() else "已取消開機時在背景啟動"
+                text="已設定開機時在背景啟動" if self.autostart.get() else "已取消開機時在背景啟動"
             )
         except OSError as error:
             messagebox.showerror(TITLE, f"無法變更開機啟動: {error}", parent=self.root)
@@ -1162,9 +1109,11 @@ class App:
         self.root.lift()
         self.root.focus_force()
 
-    def quit(self):
+    def quit(self, force=False):
+        if self.quitting:
+            return
         active = self.manager.active()
-        if active:
+        if active and not force:
             if self.hidden:
                 self.show()
             if not messagebox.askyesno(TITLE, f"還有 {len(active)} 個任務進行中，確定要結束？\n"
@@ -1192,6 +1141,8 @@ class App:
                 self.toggle_watching()
             elif event == "quit":
                 self.quit()
+            elif event == "endsession":
+                self.quit(force=True)
         if self.quitting:
             return
         active = self.manager.active()
@@ -1199,10 +1150,26 @@ class App:
             self.awake = bool(active)
             system.keep_awake(self.awake)       # 待機監看時不阻止睡眠，只有真的在下載時才阻止
         self.deliver_events()
+        with self.manager.lock:
+            all_jobs = list(self.manager.jobs)
         recording = sum(j.live and j.state == J.RUNNING for j in active)
-        self.tray.set_tip(f"{TITLE}\n錄製中 {recording}，其他任務 {len(active) - recording}" if active else
-                          f"{TITLE}\n" + ("監看中" if self.settings.watching else "已暫停監看"))
+        errors = sum(j.state == J.ERROR for j in all_jobs)
+        if active:
+            tip_status = f"錄製中 {recording}，其他任務 {len(active) - recording}"
+        else:
+            tip_status = "監看中" if self.settings.watching else "已暫停監看"
+        if errors:
+            tip_status += f"，失敗 {errors}"
+        self.tray.set_tip(f"{TITLE}\n{tip_status}")
         if not self.hidden:
+            if self._update_available and not self._update_shown:
+                self._update_shown = True
+                tag, _url = self._update_available
+                display_tag = tag if tag.lower().startswith("v") else f"v{tag}"
+                self.update_label.configure(text=f"有新版 {display_tag} →")
+                self.update_label.pack(side="left", padx=(8, 0))
+            if self._auth_expired != self._auth_label_expired:
+                self.update_auth_label()
             if self._suggest_result is not None:
                 seq, found = self._suggest_result
                 self._suggest_result = None
@@ -1215,7 +1182,7 @@ class App:
                 self.dialog = ConfirmDialog(self, waiting[0])
             if not self.dialog:
                 need_auth = next(
-                    (j for j in list(self.manager.jobs)
+                    (j for j in all_jobs
                      if not j.auto and j.state == J.ERROR and j.auth_needed and j.id not in self._auth_prompted),
                     None,
                 )
@@ -1231,11 +1198,29 @@ class App:
         self.root.after(1000 if self.hidden else 400, self.tick)
 
     def deliver_events(self):
-        """只清除事件佇列，不跳出右下角通知，也不自動開啟資料夾。"""
+        """依通知設定分級顯示系統匣氣泡，並以 60 秒冷卻避免重複轟炸。"""
         if not self.manager.events:
             return
         with self.manager.lock:
-            self.manager.events = []
+            pending, self.manager.events = self.manager.events, []
+        mode = getattr(self.settings, "notify_mode", "errors")
+        if mode == "off":
+            return
+        now = time.monotonic()
+        if len(self._notified_at) > 200:
+            self._notified_at = {k: ts for k, ts in self._notified_at.items() if now - ts < NOTIFY_COOLDOWN}
+        for ev in pending:
+            title, text, job, *rest = ev
+            level = rest[0] if rest else "info"
+            if mode == "errors" and level != "error":
+                continue
+            job_key = getattr(job, "id", text) if job is not None else text
+            key = (title, job_key)
+            last = self._notified_at.get(key)
+            if last is not None and now - last < NOTIFY_COOLDOWN:
+                continue
+            self._notified_at[key] = now
+            self.tray.notify(title, text)
 
     def refresh_tasks(self):
         jobs = list(self.manager.jobs)

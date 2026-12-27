@@ -50,6 +50,57 @@ def write_json_atomic(path, data, *, indent=None, backup=False):
     _write_bytes_durable(path, payload)
 
 
+def app_data_dir(app_name="LiveKeeper"):
+    """取得並建立使用者專屬的設定與執行期資料目錄 (%APPDATA%\\LiveKeeper)。"""
+    base = os.environ.get("APPDATA") or os.path.join(os.path.expanduser("~"), "AppData", "Roaming")
+    path = os.path.join(base, app_name)
+    os.makedirs(path, exist_ok=True)
+    return path
+
+
+def migrate_legacy_settings(legacy_dir, data_dir):
+    """首次升級至 APPDATA 時，自動把程式資料夾旁的舊 settings.json (.bak) 複製過去。"""
+    if not legacy_dir or os.path.normcase(os.path.abspath(legacy_dir)) == os.path.normcase(os.path.abspath(data_dir)):
+        return False
+    dst = os.path.join(data_dir, "settings.json")
+    src = os.path.join(legacy_dir, "settings.json")
+    if os.path.exists(dst):
+        return False
+    if not (os.path.isfile(src) or os.path.isfile(src + ".bak")):
+        return False
+    os.makedirs(data_dir, exist_ok=True)
+    for suffix in ("", ".bak"):
+        if os.path.isfile(src + suffix):
+            shutil.copy2(src + suffix, dst + suffix)
+    return True
+
+
+def is_valid_segment(path):
+    """快速檢查分片是否非空、尾端非全 0x00 損壞，且具備合法 TS / MP4 標頭。"""
+    try:
+        if not os.path.isfile(path):
+            return False
+        size = os.path.getsize(path)
+        if size <= 0:
+            return False
+        with open(path, "rb") as source:
+            head = source.read(min(size, 564))
+            source.seek(max(0, size - 188))
+            tail = source.read(188)
+    except OSError:
+        return False
+    if not any(tail):
+        return False
+    ext = os.path.splitext(path)[1].lower()
+    if ext == ".ts":
+        return size >= 188 and head[0] == 0x47 and (size < 376 or head[188] == 0x47)
+    if ext in (".mp4", ".m4s"):
+        return (size >= 16 and head[4:8] in (
+            b"ftyp", b"styp", b"moof", b"sidx", b"mdat", b"free", b"prft", b"emsg", b"moov",
+        ))
+    return True
+
+
 # ---- 檔名 ----
 def safe_name(name, fallback=None):
     """只處理 Windows 不允許的情況；& % ' ( ) 空格、中文與表情符號都保留。"""
@@ -103,20 +154,37 @@ def temp_roots(save_dir):
     return roots + [save_dir]
 
 
+def free_bytes(path):
+    """回傳路徑所在磁碟的可用位元組數；無法查詢時回傳 None。"""
+    if not path:
+        return None
+    drive = os.path.splitdrive(os.path.abspath(path))[0]
+    target = (drive + os.sep) if drive else path
+    try:
+        return shutil.disk_usage(target).free
+    except OSError:
+        return None
+
+
 def choose_temp_root(save_dir, needed):
-    """儲存位置是 HDD 時，把分片放到空間足夠的 SSD。
+    """儲存位置是 HDD，或本身是 SSD 但可用空間不足時，把分片放到空間足夠的 SSD。
 
     封裝要同時讀分片、寫成品，同一顆 HDD 會因磁頭來回移動而慢上數倍。
     """
+    threshold = needed + RESERVE_BYTES
     if is_ssd(save_dir):
-        return save_dir
+        save_free = free_bytes(save_dir)
+        if save_free is None or save_free >= threshold:
+            return save_dir
+    save_drive = os.path.splitdrive(os.path.abspath(save_dir))[0].upper()
     best, best_free = save_dir, 0
     for root in temp_roots(save_dir)[:-1]:
-        try:
-            free = shutil.disk_usage(root[:3]).free
-        except OSError:
+        if os.path.splitdrive(os.path.abspath(root))[0].upper() == save_drive:
             continue
-        if free >= needed + RESERVE_BYTES and free > best_free and is_ssd(root):
+        free = free_bytes(root)
+        if free is None:
+            continue
+        if free >= threshold and free > best_free and is_ssd(root):
             best, best_free = root, free
     return best
 

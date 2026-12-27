@@ -2,15 +2,19 @@
 import itertools
 import json
 import os
+import shutil
 import threading
 import time
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 
-from . import files, package, playlist as pl, system
+from . import files, logs, package, playlist as pl, system
 from .engine import Downloader, LiveFeed, Stats
 from .net import Client, HttpStatusError, NetworkError
 from .twitch import RestrictedVodError, Twitch, TwitchError, VideoInfo, identify
+
+logger = logs.get_logger("livekeeper.jobs")
+NOTIFY_MODES = ("errors", "all", "off")
 
 KNOWN_ERRORS = (NetworkError, HttpStatusError, pl.PlaylistError, TwitchError, package.PackageError, OSError)
 UNSORTED = "未分類"                # 查不到實況主的影片放這裡
@@ -50,16 +54,20 @@ class Settings:
     watching: bool = True
     by_channel: bool = True        # 依實況主名稱分資料夾
     theme: str = ""                # light / dark / twitch；空白表示跟隨 Windows
+    notify_mode: str = "errors"    # errors / all / off
     auth_token: str = ""           # 選填: Twitch auth-token (用於存取自己有訂閱權限的 VOD)
     folders: dict = field(default_factory=dict)     # 帳號 -> 資料夾，實況主改名後仍放在同一處
     streamers: list = field(default_factory=list)
     handled: list = field(default_factory=list)     # 已處理過的 VOD 編號，避免重複下載
 
+    def __post_init__(self):
+        self._lock = threading.RLock()
+
     @classmethod
     def load(cls, path):
         settings = cls()
         settings._path = path
-        settings._lock = threading.Lock()
+        settings._lock = threading.RLock()
         raw = files.read_json_dict(path)
         if raw is None:
             if os.path.exists(path):
@@ -77,48 +85,85 @@ class Settings:
                     break
             if raw is None:
                 return settings
-        for key in ("save_dir", "temp_dir", "workers", "limit_mode", "limit_mb", "watching", "by_channel", "theme", "auth_token", "folders", "handled"):
+        for key in ("save_dir", "temp_dir", "workers", "limit_mode", "limit_mb", "watching", "by_channel", "theme", "notify_mode", "folders", "handled"):
             setattr(settings, key, raw.get(key, getattr(settings, key)))
+        if settings.notify_mode not in NOTIFY_MODES:
+            settings.notify_mode = "errors"
+        raw_token = raw.get("auth_token", "")
+        settings.auth_token = system.unprotect_secret(raw_token) if isinstance(raw_token, str) else ""
         if "limit_mb" not in raw and "game_limit_mb" in raw:        # 沿用舊版設定，舊版以 0 表示不限速
             old = raw["game_limit_mb"]
             settings.limit_mode, settings.limit_mb = ("game", old) if old > 0 else ("off", settings.limit_mb)
         fields = Streamer.__dataclass_fields__
         settings.streamers = [Streamer(**{k: v for k, v in s.items() if k in fields}) for s in raw.get("streamers", [])]
+        # 舊版明文 auth-token 自動升級為 Windows DPAPI 加密，並同步清理 .bak 中的明文
+        if isinstance(raw_token, str) and raw_token and not raw_token.startswith("dpapi:") and settings.auth_token:
+            try:
+                files.write_json_atomic(path, settings._serialized(), indent=2, backup=False)
+            except OSError:
+                pass
+            bak_path = path + ".bak"
+            bak_raw = files.read_json_dict(bak_path)
+            bak_token = bak_raw.get("auth_token", "") if bak_raw is not None else ""
+            if isinstance(bak_token, str) and bak_token and not bak_token.startswith("dpapi:"):
+                try:
+                    bak_raw["auth_token"] = system.protect_secret(bak_token)
+                    files.write_json_atomic(bak_path, bak_raw, indent=2, backup=False)
+                except OSError:
+                    pass
         return settings
+
+    def _serialized(self):
+        with self._lock:
+            data = asdict(self)
+            if data.get("auth_token"):
+                data["auth_token"] = system.protect_secret(data["auth_token"])
+            return data
 
     def save(self):
         with self._lock:
-            files.write_json_atomic(self._path, asdict(self), indent=2, backup=True)
+            files.write_json_atomic(self._path, self._serialized(), indent=2, backup=True)
+
+    def snapshot_streamers(self) -> list:
+        with self._lock:
+            return list(self.streamers)
+
+    def update_streamers(self, mutator):
+        with self._lock:
+            return mutator(self.streamers)
 
     def channel_folder(self, login, channel):
         """實況主的資料夾名稱，第一次使用時記下來。"""
-        if not login:
-            return files.safe_name(channel) if channel else UNSORTED
-        if login in self.folders:
-            return self.folders[login]
-        if channel == login:        # 標題查詢失敗時只有帳號: 先沿用清單裡的顯示名稱，不記錄
-            channel = next((s.name for s in self.streamers if s.login == login and s.name), login)
-        name = files.safe_name(channel or login)
-        if name.lower() in (used.lower() for used in self.folders.values()):
-            name = f"{name} ({login})"                  # 不同帳號剛好同名
-        if channel != login:
-            self.folders = {**self.folders, login: name}
-            self.save()
-        return name
+        with self._lock:
+            if not login:
+                return files.safe_name(channel) if channel else UNSORTED
+            if login in self.folders:
+                return self.folders[login]
+            if channel == login:        # 標題查詢失敗時只有帳號: 先沿用清單裡的顯示名稱，不記錄
+                channel = next((s.name for s in self.streamers if s.login == login and s.name), login)
+            name = files.safe_name(channel or login)
+            if name.lower() in (used.lower() for used in self.folders.values()):
+                name = f"{name} ({login})"                  # 不同帳號剛好同名
+            if channel != login:
+                self.folders = {**self.folders, login: name}
+                self.save()
+            return name
 
     def mark_handled(self, video_id):
-        if video_id and video_id not in self.handled:
-            self.handled = (self.handled + [video_id])[-2000:]
-            self.save()
+        with self._lock:
+            if video_id and video_id not in self.handled:
+                self.handled = (self.handled + [video_id])[-2000:]
+                self.save()
 
     def clear_live_handled(self, login):
         """移除指定實況主已處理的即時串流紀錄，讓重加或重勾錄製後可立即再錄。"""
-        login = login.lower()
-        prefix, exact = f"live:{login}:", f"live:{login}"
-        cleaned = [item for item in self.handled if item != exact and not item.startswith(prefix)]
-        if len(cleaned) != len(self.handled):
-            self.handled = cleaned
-            self.save()
+        with self._lock:
+            login = login.lower()
+            prefix, exact = f"live:{login}:", f"live:{login}"
+            cleaned = [item for item in self.handled if item != exact and not item.startswith(prefix)]
+            if len(cleaned) != len(self.handled):
+                self.handled = cleaned
+                self.save()
 
 
 class Job:
@@ -129,6 +174,7 @@ class Job:
         self.source, self.auto, self.video_id, self.name = source, auto, video_id, name
         self.state, self.message = WAITING, ""
         self.live = False
+        self.stream_kind = ""                  # vod / hls / m3u8
         self.folder = ""                       # 分類資料夾名稱
         self.playlist = self.report = self.work = None
         self.stats, self.output = Stats(), ""
@@ -139,6 +185,7 @@ class Job:
         self.need_reanalyze = False            # 續傳時需先重新取得清單，再接續已下載的分片
         self.notice = ""                       # 開始錄製後持續顯示的提醒 (例: 訂閱限定 VOD 已改錄即時串流)
         self.auth_needed = False               # 手動任務因訂閱限定失敗，供介面提示是否開啟帳號授權
+        self._low_disk_warned = False
         self.stop = threading.Event()
 
     @property
@@ -155,13 +202,19 @@ class Job:
 
 
 class Manager:
-    def __init__(self, settings, ffmpeg, twitch=None, game=None, poll_seconds=15, temp_root=None):
+    LOW_DISK_BYTES = 10 * 1024 ** 3
+    DISK_CHECK_INTERVAL = 60.0
+    MAX_DONE_AUTO_JOBS = 50
+
+    def __init__(self, settings, ffmpeg, twitch=None, game=None, poll_seconds=15, temp_root=None,
+                 resume_retry_delays=(15, 30, 60, 60, 120, 120, 180, 300)):
         self.settings, self.ffmpeg = settings, ffmpeg
         self.twitch = twitch or Twitch(Client(), auth_token=lambda: self.settings.auth_token)
         self.game = game or system.GameMonitor()
         self.limiter = system.RateLimiter(self.current_limit)
         self.poll_seconds, self.temp_root = poll_seconds, temp_root
-        self.jobs, self.events = [], []         # events: 待顯示的 (標題, 內容, 任務)
+        self.resume_retry_delays = tuple(resume_retry_delays)
+        self.jobs, self.events = [], []         # events: 待顯示的 (標題, 內容, 任務, 層級)
         self.status = {}                        # login -> 顯示文字
         self.watch_error = ""
         self.lock = threading.RLock()
@@ -238,21 +291,47 @@ class Manager:
             if self.settings.temp_dir:
                 roots = [self.settings.temp_dir] + roots
         for work in files.find_leftovers(roots):
-            names = work.segment_files()
-            if not names:
-                work.remove()
-                continue
             info = work.read_info()
             source = str(info.get("source") or "")
+            video_id = str(info.get("video_id") or "")
             resumable = bool(source and identify(source))
+            names = []
+            for fname in work.segment_files():
+                fpath = os.path.join(work.path, fname)
+                if files.is_valid_segment(fpath):
+                    names.append(fname)
+                else:
+                    logger.warning("Removing corrupt leftover segment: %s", fpath)
+                    try:
+                        os.remove(fpath)        # 斷電損壞的半截或全空分片先移除，續傳時會自動重抓
+                    except OSError:
+                        pass
+            if not names and not resumable:
+                logger.info("Removing empty non-resumable leftover folder: %s", work.path)
+                work.remove()
+                continue
+            logger.info("Loaded leftover job %s (resumable=%s, valid_segments=%d)", work.name, resumable, len(names))
             job = Job(
                 source=source,
                 auto=bool(info.get("auto")),
-                video_id=str(info.get("video_id") or ""),
+                video_id=video_id,
                 name=work.name,
             )
             job.live = bool(info.get("live"))
-            has_init = os.path.isfile(os.path.join(work.path, "init_0.mp4"))
+            stream_kind = str(info.get("stream_kind") or "")
+            if not stream_kind:
+                if video_id.startswith("live:"):
+                    stream_kind = "hls"
+                elif video_id.isdigit():
+                    stream_kind = "vod"
+            job.stream_kind = stream_kind
+            init_path = os.path.join(work.path, "init_0.mp4")
+            has_init = os.path.isfile(init_path) and files.is_valid_segment(init_path)
+            if os.path.isfile(init_path) and not has_init:
+                try:
+                    os.remove(init_path)
+                except OSError:
+                    pass
             job.init_files = {"init": "init_0.mp4"} if has_init else {}
             job.playlist = pl.Playlist("", [
                 pl.Segment(index=int(n[4:10]), start=0, duration=10.0 if has_init else 0.0, url="", mark="",
@@ -318,15 +397,17 @@ class Manager:
         except KNOWN_ERRORS as error:
             self._fail(job, str(error))
         except Exception as error:               # 程式錯誤也要顯示出來，不能讓任務無聲消失
+            logger.exception("Unexpected error in job [%s]", job.name or job.source)
             self._fail(job, f"程式錯誤: {type(error).__name__}: {error}")
 
     def _fail(self, job, text):
         job.message, job.state = text, ERROR
+        logger.error("Job failed [%s]: %s", job.name or job.source, text)
         repeated = job.auto and job.video_id in self._retry_after
         if job.auto:
             self._retry_after[job.video_id] = time.monotonic() + 600
         if not repeated:                         # 自動任務每 10 分鐘重試，只通知第一次
-            self._notify("任務失敗", f"{job.name or job.source}\n{text}", job)
+            self._notify("任務失敗", f"{job.name or job.source}\n{text}", job, level="error")
 
     def output_dir(self, job):
         """影片要存放的資料夾。封裝當下才決定，所以中途切換分類設定也有效。"""
@@ -342,9 +423,12 @@ class Manager:
             raise package.PackageError(
                 f"無法使用儲存位置 {directory}，請確認磁碟已接上後按「繼續」({error.strerror})") from error
 
-    def _notify(self, title, text, job=None):
+    def _notify(self, title, text, job=None, level="info"):
         with self.lock:
-            self.events.append((title, text, job))
+            self.events.append((title, text, job, level))
+
+    def notify(self, title, text, job=None, level="info"):
+        self._notify(title, text, job=job, level=level)
 
     def _analyze_then_run(self, job):
         job.state = ANALYZING
@@ -355,11 +439,27 @@ class Manager:
         elif ready:
             job.state = CONFIRM
 
-    def _analyze(self, job, client):
-        """取得清單、標題與修復報告。回傳 False 代表使用者取消。"""
+    def _resolve_source(self, job, client, resuming=False):
+        """解析任務來源並取得播放清單。_analyze 與 _resume_leftover 共用同一份邏輯。"""
         job.notice, job.auth_needed = "", False
         kind, value = identify(job.source) or (None, None)
-        if kind == "video":
+        if not kind:
+            raise TwitchError("無法辨識的網址。可用: .m3u8 網址、twitch.tv/videos/編號、twitch.tv/頻道")
+        fell_back = False
+        used_video_id = False
+        if resuming and job.video_id and job.video_id.isdigit() and job.stream_kind != "hls":
+            # 直播錄製重開機後優先以 VOD 編號接續（無論仍在開台或已關台，皆可對齊合併成單支完整影片）
+            try:
+                url, info = self.twitch.video(job.video_id)
+                used_video_id = True
+            except RestrictedVodError:
+                if kind == "channel":
+                    fell_back = True
+                    url, info = self.twitch.stream(value)
+                else:
+                    job.auth_needed = True
+                    raise
+        elif kind == "video":
             try:
                 url, info = self.twitch.video(value)
             except RestrictedVodError:
@@ -368,11 +468,10 @@ class Manager:
             job.video_id = value
         elif kind == "channel":
             url, info = self.twitch.live(value)
-        elif kind == "m3u8":
-            url, info = value, None
         else:
-            raise TwitchError("無法辨識的網址。可用: .m3u8 網址、twitch.tv/videos/編號、twitch.tv/頻道")
-        fell_back = kind == "channel" and bool(getattr(info, "sub_only_vod", False))
+            url, info = value, None
+        if not used_video_id and kind == "channel" and bool(getattr(info, "sub_only_vod", False)):
+            fell_back = True
         try:
             playlist = pl.fetch(client, url)
         except HttpStatusError as error:
@@ -391,7 +490,17 @@ class Manager:
             else:
                 self.restricted_channels.discard(value)
         info = info or self.twitch.describe(playlist.url) or VideoInfo()
+        if not job.video_id and getattr(info, "vod_id", ""):
+            job.video_id = info.vod_id
+        is_hls = bool(getattr(info, "is_live_hls", False) or fell_back or job.video_id.startswith("live:"))
+        playlist.is_live_hls = is_hls
+        job.stream_kind = "hls" if is_hls else ("vod" if kind in ("video", "channel") else "m3u8")
         pl.inherit_query_if_needed(client, playlist)
+        return playlist, info, kind, value
+
+    def _analyze(self, job, client):
+        """取得清單、標題與修復報告。回傳 False 代表使用者取消。"""
+        playlist, info, _, _ = self._resolve_source(job, client, resuming=False)
         job.playlist, job.live = playlist, not playlist.ended
         job.name = job.name or files.safe_name(info.file_name)
         job.folder = self.settings.channel_folder(info.login, info.channel)
@@ -453,72 +562,109 @@ class Manager:
             return self._download_with(client, job)
 
     def _resume_leftover(self, job):
-        """重新取得清單並沿用磁碟上已完成的分片，只補抓缺少的片段。"""
-        job.state, job.message = ANALYZING, "正在恢復上次未完成的下載…"
+        """重新取得清單並沿用磁碟上已完成的分片，只補抓缺少的片段。開機暫時斷網時會自動退避重試。"""
         existing = {s.index: s for s in job.segments if s.state == "done"}
         saved_playlist = job.playlist
-        try:
-            with Client() as client:
-                kind, value = identify(job.source) or (None, None)
-                if kind == "video":
-                    url, info = self.twitch.video(value)
-                    job.video_id = value
-                elif kind == "channel":
-                    url, info = self.twitch.live(value)
-                elif kind == "m3u8":
-                    url, info = value, None
-                else:
-                    raise TwitchError("無法辨識的網址")
-                playlist = pl.fetch(client, url)
-                info = info or self.twitch.describe(playlist.url) or VideoInfo()
-                pl.inherit_query_if_needed(client, playlist)
-                if not job.folder and (info.login or info.channel):
-                    job.folder = self.settings.channel_folder(info.login, info.channel)
-                if kind == "channel" and not playlist.ended and existing:
-                    # 即時串流是滑動視窗，索引從 0 重算；保留已錄分片並把新片段接在後面
-                    kept = list(existing.values())
-                    next_index = max(existing) + 1
-                    for offset, seg in enumerate(playlist.segments):
-                        seg.index = next_index + offset
-                    playlist.segments = kept + playlist.segments
-                    pending = playlist.segments[len(kept):]
-                else:
-                    for seg in playlist.segments:
-                        done = existing.get(seg.index)
-                        if done:
-                            seg.state, seg.file, seg.size = "done", done.file, done.size
-                    pending = [s for s in playlist.segments if s.state != "done"]
+        prev_stream_kind = job.stream_kind
+        delays = list(self.resume_retry_delays)
+        for attempt in range(len(delays) + 1):
+            job.state, job.message = ANALYZING, "正在恢復上次未完成的下載…"
+            try:
+                with Client() as client:
+                    playlist, info, _, _ = self._resolve_source(job, client, resuming=True)
+                    if not job.folder and (info.login or info.channel):
+                        job.folder = self.settings.channel_folder(info.login, info.channel)
+                    if (playlist.is_live_hls or prev_stream_kind == "hls") and not playlist.ended and existing:
+                        # 僅無 VOD 的公開即時串流才是滑動視窗；保留已錄分片並把新片段接在後面
+                        kept = list(existing.values())
+                        next_index = max(existing) + 1
+                        for offset, seg in enumerate(playlist.segments):
+                            seg.index = next_index + offset
+                        playlist.segments = kept + playlist.segments
+                        pending = playlist.segments[len(kept):]
+                    else:
+                        # VOD（含直播中錄製與關台後 VOD）皆依固定片段編號對齊，避免重複下載
+                        for seg in playlist.segments:
+                            done = existing.get(seg.index)
+                            if done:
+                                seg.state, seg.file, seg.size = "done", done.file, done.size
+                        pending = [s for s in playlist.segments if s.state != "done"]
 
-                def progress(done_count, total_count):
-                    done_total = len(existing) + done_count
-                    all_total = max(1, len(existing) + total_count)
-                    job.stats = Stats(bytes=sum(s.size for s in existing.values()),
-                                      done=done_total, total=all_total, percent=100 * done_total / all_total)
+                    def progress(done_count, total_count):
+                        done_total = len(existing) + done_count
+                        all_total = max(1, len(existing) + total_count)
+                        job.stats = Stats(bytes=sum(s.size for s in existing.values()),
+                                          done=done_total, total=all_total, percent=100 * done_total / all_total)
 
-                if pending and not pl.probe_all(client, pending, threading.Event(), workers=8 if job.auto else 32,
-                                                on_progress=progress, should_abort=job.stop.is_set):
-                    job.playlist = saved_playlist
-                    job.need_reanalyze = True
-                    job.state, job.message = PAUSED, "已取消恢復下載，可按「繼續」重試或「保留並合併」"
-                    return
-                if not pending:
-                    job.stats = Stats(bytes=sum(s.size for s in existing.values()),
-                                      done=len(existing), total=len(playlist.segments), percent=100.0)
-                else:
-                    job.stats = Stats(bytes=sum(s.size for s in existing.values()),
-                                      done=sum(s.state == "done" for s in playlist.segments),
-                                      total=len(playlist.segments))
-                job.playlist, job.live = playlist, not playlist.ended
-                job.report = pl.make_report(playlist.segments)
-                job.need_reanalyze = False
-                if job.work:
-                    job.work.update_info(live=job.live, folder=job.folder, video_id=job.video_id)
-        except KNOWN_ERRORS as error:
-            job.playlist = saved_playlist
-            job.need_reanalyze = True
-            self._fail(job, f"自動續傳失敗 (可按「繼續」重試，或「保留並合併」): {error}")
-            return
+                    if pending and not pl.probe_all(client, pending, threading.Event(), workers=8 if job.auto else 32,
+                                                    on_progress=progress, should_abort=job.stop.is_set):
+                        job.playlist = saved_playlist
+                        job.need_reanalyze = True
+                        job.state, job.message = PAUSED, "已取消恢復下載，可按「繼續」重試或「保留並合併」"
+                        return
+                    if not pending:
+                        job.stats = Stats(bytes=sum(s.size for s in existing.values()),
+                                          done=len(existing), total=len(playlist.segments), percent=100.0)
+                    else:
+                        job.stats = Stats(bytes=sum(s.size for s in existing.values()),
+                                          done=sum(s.state == "done" for s in playlist.segments),
+                                          total=len(playlist.segments))
+                    job.playlist, job.live = playlist, not playlist.ended
+                    job.report = pl.make_report(playlist.segments)
+                    job.need_reanalyze = False
+                    if job.work:
+                        job.work.update_info(live=job.live, folder=job.folder, video_id=job.video_id,
+                                             stream_kind=job.stream_kind)
+                break
+            except KNOWN_ERRORS as error:
+                transient = isinstance(error, NetworkError) or (
+                    isinstance(error, HttpStatusError) and error.status >= 500
+                )
+                if transient and attempt < len(delays) and not self.closing.is_set():
+                    delay = delays[attempt]
+                    logger.warning("Leftover resume transient error for [%s], retry %d/%d in %ss: %s",
+                                   job.name or job.source, attempt + 1, len(delays), delay, error)
+                    job.state = WAITING
+                    job.message = f"等待網路連線，稍後自動重試續傳… ({error})"
+                    if job.stop.wait(delay):
+                        job.playlist = saved_playlist
+                        job.need_reanalyze = True
+                        job.state, job.message = PAUSED, "已取消恢復下載，可按「繼續」重試或「保留並合併」"
+                        return
+                    continue
+                job.playlist = saved_playlist
+                job.need_reanalyze = True
+                self._fail(job, f"自動續傳失敗 (可按「繼續」重試，或「保留並合併」): {error}")
+                return
         self._run(job)
+
+    @staticmethod
+    def _live_poll_interval(job):
+        if job.playlist and job.playlist.is_live_hls:
+            target = job.playlist.target_duration or (job.playlist.segments[-1].duration if job.playlist.segments else 2.0)
+            return max(1.5, min(4.0, target * 0.75))
+        return 30 if job.auto else 10
+
+    def _refresh_live_url(self, job, client):
+        """直播途中簽章過期 (403) 時重新取得播放清單網址。
+
+        回傳: 新網址 (str) / 確認已關台 (False) / 暫時無法確認 (None)
+        """
+        try:
+            fresh_pl, _, _, _ = self._resolve_source(job, client, resuming=True)
+        except TwitchError as error:
+            text = str(error)
+            if "沒有開台" in text or "找不到" in text:
+                return False
+            return None
+        except KNOWN_ERRORS:
+            return None
+        if job.playlist:
+            job.playlist.inherited_query = fresh_pl.inherited_query
+            job.playlist.is_live_hls = fresh_pl.is_live_hls
+            if fresh_pl.target_duration:
+                job.playlist.target_duration = fresh_pl.target_duration
+        return fresh_pl.url
 
     def _download_with(self, client, job):
         self._ensure_dir(self.settings.save_dir)
@@ -530,24 +676,87 @@ class Manager:
             job.work = files.WorkFolder.create(
                 root, job.name, job.folder,
                 source=job.source, video_id=job.video_id, auto=job.auto, live=job.live,
+                stream_kind=job.stream_kind,
             )
         job.init_files = package.save_init_files(client, job.segments, job.work.path, job.init_files)
         job.state, job.message = RUNNING, job.notice
+        refresh = (lambda: self._refresh_live_url(job, client)) if job.live else None
         # 停掉錄製再繼續時需要重新追蹤清單，所以每次都建立新的 feed
-        feed = LiveFeed(client, job.playlist, interval=30 if job.auto else 10) if job.live else None
+        feed = LiveFeed(client, job.playlist, interval=self._live_poll_interval(job), refresh=refresh) if job.live else None
         background = job.auto or job.live
         engine = Downloader(client, job.segments, job.work.path, feed=feed, background=background, limiter=self.limiter,
                             workers=4 if background else self.settings.workers)
 
+        def check_low_disk(force=False):
+            nonlocal last_disk_check
+            if job._low_disk_warned or not job.work:
+                return
+            now = time.monotonic()
+            if not force and now - last_disk_check < self.DISK_CHECK_INTERVAL:
+                return
+            last_disk_check = now
+            try:
+                free = shutil.disk_usage(job.work.path).free
+            except OSError:
+                return
+            if free < self.LOW_DISK_BYTES:
+                job._low_disk_warned = True
+                free_gb = free / (1024 ** 3)
+                logger.warning("Low disk space on %s for job [%s]: %.1f GB free",
+                               job.work.path, job.name or job.source, free_gb)
+                self._notify(
+                    "磁碟空間不足警告",
+                    f"暫存磁碟剩餘空間不足 ({free_gb:.1f} GB)，請盡快清理空間以免錄製中斷。",
+                    job,
+                    level="error",
+                )
+
         def progress(stats):
             job.stats = stats
+            check_low_disk()
 
-        retried, outages = False, 0
+        last_disk_check = 0.0
+        check_low_disk(force=True)
+        retried, outages, refreshes = False, 0, 0
         while True:
             reason = engine.run(job.stop.is_set, progress)
+            feed_expired = bool(feed and feed.expired)
             if feed and feed.ended:
                 job.live = False
                 engine.feed = None
+            if job.live and (feed_expired or reason == "expired"):
+                if refreshes < 5:
+                    refreshes += 1
+                    logger.warning("Live stream token expired for [%s], refreshing (%d/5)",
+                                   job.name or job.source, refreshes)
+                    job.message = "播放授權已過期，正在重新取得直播網址…"
+                    refreshed = self._refresh_live_url(job, client)
+                    if isinstance(refreshed, str) and refreshed:
+                        logger.info("Refreshed live stream URL for [%s]", job.name or job.source)
+                        job.playlist.url = refreshed
+                        for seg in job.segments:
+                            if seg.state == "lost":
+                                seg.choice, seg.downgraded, seg.state = 0, False, "unknown"
+                        feed = LiveFeed(client, job.playlist, interval=self._live_poll_interval(job), refresh=refresh)
+                        engine.feed = feed
+                        job.message = job.notice
+                        if job.stop.wait(1):
+                            reason = "aborted"
+                            break
+                        continue
+                    if refreshed is False:
+                        logger.info("Live stream ended while refreshing URL for [%s]", job.name or job.source)
+                        job.live = False
+                        engine.feed = None
+                        reason = "completed"
+                    else:
+                        logger.error("Failed to refresh expired live stream URL for [%s]", job.name or job.source)
+                        reason = "expired"
+                        break
+                else:
+                    logger.error("Exhausted live stream URL refresh attempts for [%s]", job.name or job.source)
+                    reason = "expired"
+                    break
             problems = [s for s in job.segments if s.state in ("failed", "lost")]
             if reason == "completed" and not any(s.state == "failed" for s in problems) and (not problems or job.auto):
                 return True
@@ -568,13 +777,37 @@ class Manager:
                 if seg.state == "failed":
                     seg.state = "unknown"
         done = any(s.state == "done" for s in job.segments)
-        if job.auto and reason in ("completed", "expired") and done:
+        if job.auto and (reason == "completed" or (reason == "expired" and not job.live)) and done:
             return True
         job.state = PAUSED
         job.message = REASONS[reason] + (f": {engine.disk_message}" if engine.disk_message else "")
         if reason != "aborted":
-            self._notify("下載已暫停", f"{job.name}\n{job.message}", job)
+            logger.warning("Download paused [%s] (%s): %s", job.name or job.source, reason, job.message)
+            self._notify("下載已暫停", f"{job.name}\n{job.message}", job, level="error")
         return False
+
+    @staticmethod
+    def _compact_done_job(job):
+        """釋放已完成任務片段內的長 URL 記憶體，保留報告與摘要資訊。"""
+        if not job.playlist:
+            return
+        for seg in job.playlist.segments:
+            if seg.state == "done":
+                kind = seg.kind
+                seg.candidates = [(kind, "")]
+                seg.choice = 0
+                seg.url = ""
+                seg.init_url = ""
+
+    def _trim_done_auto_jobs(self):
+        """避免長期掛機累積過多已完成的自動任務。"""
+        limit = self.MAX_DONE_AUTO_JOBS
+        with self.lock:
+            auto_done = [j for j in self.jobs if j.auto and j.state == DONE]
+            excess = len(auto_done) - limit
+            if excess > 0:
+                drop = {id(j) for j in auto_done[:excess]}
+                self.jobs[:] = [j for j in self.jobs if id(j) not in drop]
 
     def _package(self, job):
         # 封裝會大量讀寫硬碟，玩遊戲時先等一等。分片已安全存在暫存裡，不急。
@@ -607,7 +840,10 @@ class Manager:
             self.settings.mark_handled(job.video_id)
         job.message = "已合併" if job.leftover else job.summary()
         job.state = DONE
-        self._notify("錄製完成" if job.auto else "影片下載完成", os.path.basename(output), job)
+        self._compact_done_job(job)
+        self._trim_done_auto_jobs()
+        logger.info("Job completed [%s] -> %s", job.name or job.source, output)
+        self._notify("錄製完成" if job.auto else "影片下載完成", os.path.basename(output), job, level="info")
 
     # ---- 監看直播主 ----
     def start_watching(self):
@@ -635,19 +871,21 @@ class Manager:
         system.lower_thread_priority()
         while not self.closing.is_set():
             self._poll_now.clear()
-            if self.settings.watching and self.settings.streamers:
+            if self.settings.watching and self.settings.snapshot_streamers():
                 try:
                     self.check_streamers()
                     self.watch_error = ""
                 except KNOWN_ERRORS as error:
                     self.watch_error = f"查詢直播狀態失敗: {error}"
+                    logger.warning("Watcher check failed: %s", error)
                 except (KeyError, TypeError, ValueError) as error:
                     self.watch_error = f"Twitch 回應格式不符: {error}"
+                    logger.warning("Watcher response parse error: %s", error)
             self._poll_now.wait(self.poll_seconds)
 
     def check_streamers(self):
         """一次查詢全部直播主，並為需要的影片建立任務。"""
-        streamers = {s.login: s for s in list(self.settings.streamers)}
+        streamers = {s.login: s for s in self.settings.snapshot_streamers()}
         for channel in self.twitch.channels(list(streamers)):
             streamer = streamers.get(channel.login)
             if not streamer:
@@ -702,4 +940,5 @@ class Manager:
             "即時串流錄製（無 VOD）",
             f"{name or login} 未開啟 VOD 自動存檔，已改從現在開始錄製，無法回抓開台前的內容。",
             job,
+            level="info",
         )

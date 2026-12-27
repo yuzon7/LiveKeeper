@@ -117,8 +117,8 @@ class Downloader:
             done = [s for s in segments if s.state == "done"]
             count = sum(s.state != "missing" for s in segments)
             sizes = [s.size for s in segments if s.size]
+            current = self._bytes
         total = sum(sizes) / len(sizes) * count if sizes else 0
-        current = self._bytes
         speed = meter.update(now, current)
         percent = 100 * current / total if total else 0
         return Stats(
@@ -165,12 +165,13 @@ class Downloader:
                 return
             if status in GONE:
                 if seg.choice + 1 < len(seg.candidates):
-                    seg.choice += 1
+                    with self._cond:
+                        seg.choice += 1
+                        seg.downgraded = seg.kind == "muted"
                     attempt = 0
-                    seg.downgraded = seg.kind == "muted"
                     continue
-                seg.state = "lost"
                 with self._cond:
+                    seg.state = "lost"
                     self._lost_streak += 1
                     streak = self._lost_streak
                 if streak >= self.max_lost:
@@ -178,7 +179,8 @@ class Downloader:
                 return
             attempt += 1
             if attempt >= self.attempts:
-                seg.state = "failed"
+                with self._cond:
+                    seg.state = "failed"
                 return
             stop.wait(min(30, self.backoff * 2 ** (attempt - 1)))
 
@@ -202,14 +204,17 @@ class Downloader:
         status = 0
         try:
             try:
-                output = open(part, "wb", buffering=0)
+                output = open(part, "wb", buffering=256 * 1024)
             except OSError as error:
                 raise self._disk_error(error) from error
-            with output:
-                try:
-                    status = self.client.download(url, write, stop.is_set)
-                except NetworkError:
-                    status = 0
+            try:
+                with output:
+                    try:
+                        status = self.client.download(url, write, stop.is_set)
+                    except NetworkError:
+                        status = 0
+            except OSError as error:
+                raise self._disk_error(error) from error
             if status == 200:
                 try:
                     os.replace(part, final)
@@ -248,24 +253,46 @@ class Downloader:
 class LiveFeed:
     """輪詢直播中的清單。出現 ENDLIST，或太久沒有新片段時結束。"""
 
-    def __init__(self, client, playlist, interval=8, idle_limit=600):
+    def __init__(self, client, playlist, interval=8, idle_limit=600, refresh=None):
         self.client, self.playlist = client, playlist
         self.interval, self.idle_limit = interval, idle_limit
+        self.refresh = refresh
         self.ended = playlist.ended
+        self.expired = False
 
     def updates(self, stop):
         known = {s.key for s in self.playlist.segments}
         last_new, gone = time.monotonic(), 0
-        while not self.ended and not stop.is_set():
+        last_refresh = 0.0
+        refresh_cooldown = max(15.0, self.interval * 2)
+        while not self.ended and not self.expired and not stop.is_set():
             try:
                 body, final_url = self.client.get(self.playlist.url, {"Accept-Encoding": "gzip"})
                 latest = pl.parse(body.decode("utf-8", "replace"), final_url)
                 gone = 0
             except (NetworkError, HttpStatusError, pl.PlaylistError) as error:
-                # 斷網或電腦剛從睡眠醒來不代表關台，要繼續等；清單持續被回報不存在才算結束
+                # 斷網或電腦剛從睡眠醒來不代表關台，要繼續等；遇到 403/404 先嘗試換發授權網址
                 latest = None
-                gone = gone + 1 if getattr(error, "status", 0) in GONE else 0
-                self.ended = gone >= 20
+                if getattr(error, "status", 0) in GONE:
+                    gone += 1
+                    now = time.monotonic()
+                    if self.refresh and gone >= 2 and now - last_refresh >= refresh_cooldown:
+                        last_refresh = now
+                        refreshed = self.refresh()
+                        if isinstance(refreshed, str) and refreshed:
+                            self.playlist.url = refreshed
+                            gone = 0
+                            continue
+                        if refreshed is False:
+                            self.ended = True
+                            break
+                    if gone >= 20:
+                        if self.refresh:
+                            self.expired = True
+                            break
+                        self.ended = True
+                else:
+                    gone = 0
             if latest:
                 if self.playlist.inherited_query:
                     pl.apply_query(latest, self.playlist.inherited_query)
@@ -276,7 +303,7 @@ class LiveFeed:
                     known.update(s.key for s in fresh)
                     yield fresh
                 self.ended = latest.ended or time.monotonic() - last_new > self.idle_limit
-            if not self.ended:
+            if not self.ended and not self.expired:
                 stop.wait(self.interval)
 
     def _renumber(self, fresh):

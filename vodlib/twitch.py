@@ -44,6 +44,8 @@ class VideoInfo:
     created: datetime | None = None
     recording: bool = False
     sub_only_vod: bool = False
+    vod_id: str = ""
+    is_live_hls: bool = False
 
     @property
     def file_name(self):
@@ -140,7 +142,8 @@ class Twitch:
                          channel=owner.get("displayName") or owner.get("login") or "",
                          login=owner.get("login") or "",
                          created=datetime.fromisoformat(created.replace("Z", "+00:00")) if created else None,
-                         recording=node.get("status") == "RECORDING")
+                         recording=node.get("status") == "RECORDING",
+                         vod_id=str(node.get("id") or ""))
 
     def video(self, video_id):
         """回傳 (播放清單網址, VideoInfo)。"""
@@ -154,6 +157,8 @@ class Twitch:
         if not token:
             raise TwitchError("Twitch 拒絕提供這支影片的播放授權")
         info = self._info(data["video"])
+        info.vod_id = info.vod_id or str(video_id)
+        info.is_live_hls = False
         if _is_vod_restricted(token.get("value", "")):
             raise RestrictedVodError(f"此 VOD 為訂閱者限定或無觀看權限 ({info.login or video_id})，可點下方「帳號授權…」設定訂閱帳號")
         query = urllib.parse.urlencode({
@@ -186,6 +191,7 @@ class Twitch:
             login=user.get("login") or login,
             created=datetime.fromisoformat(created.replace("Z", "+00:00")) if created else None,
             recording=True,
+            is_live_hls=True,
         )
         return f"{self.usher}/api/channel/hls/{login}.m3u8?{query}", info
 

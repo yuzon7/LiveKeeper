@@ -62,6 +62,68 @@ class PlaylistTest(unittest.TestCase):
         self.assertTrue(playlist.segments[0].url.endswith("/high/7.ts"))
         self.assertFalse(playlist.ended)
 
+    def test_parses_target_duration_and_media_sequence(self):
+        playlist = pl.parse("#EXTM3U\n#EXT-X-TARGETDURATION:2\n#EXT-X-MEDIA-SEQUENCE:42\n#EXTINF:2.0,\na.ts\n",
+                            "https://example.com/live.m3u8")
+        self.assertEqual(playlist.target_duration, 2.0)
+        self.assertEqual(playlist.media_sequence, 42)
+
+    def test_skips_twitch_stitched_ads(self):
+        body = "\n".join([
+            "#EXTM3U",
+            "#EXT-X-TARGETDURATION:2",
+            "#EXT-X-MEDIA-SEQUENCE:100",
+            "#EXTINF:2.0,live",
+            "seg0.ts",
+            '#EXT-X-DATERANGE:ID="stitched-ad-1",CLASS="twitch-stitched-ad",START-DATE="2026-01-01T00:00:00Z",DURATION=4.0',
+            "#EXT-X-DISCONTINUITY",
+            "#EXTINF:2.0,live",
+            "ad_daterange_1.ts",
+            "#EXTINF:2.0,live",
+            "ad_daterange_2.ts",
+            "#EXT-X-DISCONTINUITY",
+            "#EXTINF:2.0,live",
+            "seg1.ts",
+            "#EXTINF:2.0,Amazon|999",
+            "ad_title_amazon.ts",
+            "#EXTINF:2.0,twitch-stitched-ad",
+            "ad_title_twitch.ts",
+            "#EXTINF:2.0,Stitched-Ad",
+            "ad_title_stitched.ts",
+            "#EXTINF:2.0,live",
+            "seg2.ts",
+            '#EXT-X-DATERANGE:ID="scte-1",SCTE35-OUT=0xFC30',
+            "#EXTINF:2.0,live",
+            "ad_scte_dr.ts",
+            '#EXT-X-DATERANGE:ID="stream-1",CLASS="twitch-stream-source"',
+            "#EXTINF:2.0,live",
+            "seg3.ts",
+            "#EXT-X-SCTE35-OUT:DURATION=4.0",
+            "#EXT-X-DISCONTINUITY",
+            "#EXTINF:2.0,live",
+            "ad_scte_block_1.ts",
+            "#EXT-X-DISCONTINUITY",
+            "#EXTINF:2.0,live",
+            "ad_scte_block_2.ts",
+            "#EXT-X-SCTE35-IN",
+            "#EXTINF:2.0,live",
+            "seg4.ts",
+            "#EXTINF:2.0,live",
+            "https://cdn.example.com/stitched-ad/ad_path.ts",
+            "#EXTINF:2.0,live",
+            "https://aax.amazon-adsystem.com/e/ad_host.ts",
+            "#EXTINF:2.0,live",
+            "https://cdn.example.com/amazon-adsystem/ad_path2.ts",
+            "#EXTINF:3.0,live",
+            "seg5.ts",
+        ])
+        playlist = pl.parse(body, "https://example.com/live/index.m3u8")
+        self.assertEqual([s.url.rsplit("/", 1)[-1] for s in playlist.segments],
+                         ["seg0.ts", "seg1.ts", "seg2.ts", "seg3.ts", "seg4.ts", "seg5.ts"])
+        self.assertEqual([s.index for s in playlist.segments], [0, 1, 2, 3, 4, 5])
+        self.assertEqual([s.start for s in playlist.segments], [0.0, 2.0, 4.0, 6.0, 8.0, 10.0])
+        self.assertEqual(playlist.seconds, 13.0)
+
     def test_clear_errors(self):
         self.mock.add("/page", body="<html></html>")
         with self.assertRaisesRegex(pl.PlaylistError, "不是 M3U8"):
@@ -145,14 +207,31 @@ class TwitchTest(unittest.TestCase):
             bad._query("query{x}")
         self.assertIn("auth-token", str(ctx.exception))
 
-        # Verify Settings persists auth_token
+        # Verify Settings encrypts auth_token with DPAPI and auto-migrates legacy plaintext (including .bak)
         with _tempfile.TemporaryDirectory() as tmp:
             path = _os.path.join(tmp, "settings.json")
             s = _J.Settings.load(path)
             s.auth_token = "tok_xyz"
             s.save()
+            with open(path, encoding="utf-8") as f:
+                saved = _json.load(f)
+            self.assertTrue(saved["auth_token"].startswith("dpapi:"))
+            self.assertNotIn("tok_xyz", saved["auth_token"])
             loaded = _J.Settings.load(path)
             self.assertEqual(loaded.auth_token, "tok_xyz")
+
+            # Legacy plaintext settings.json & .bak auto-upgrade on load
+            legacy_path = _os.path.join(tmp, "legacy.json")
+            with open(legacy_path, "w", encoding="utf-8") as f:
+                _json.dump({"auth_token": "plain_old_tok"}, f)
+            with open(legacy_path + ".bak", "w", encoding="utf-8") as f:
+                _json.dump({"auth_token": "plain_bak_tok"}, f)
+            migrated = _J.Settings.load(legacy_path)
+            self.assertEqual(migrated.auth_token, "plain_old_tok")
+            with open(legacy_path, encoding="utf-8") as f:
+                self.assertTrue(_json.load(f)["auth_token"].startswith("dpapi:"))
+            with open(legacy_path + ".bak", encoding="utf-8") as f:
+                self.assertTrue(_json.load(f)["auth_token"].startswith("dpapi:"))
 
 
 if __name__ == "__main__":

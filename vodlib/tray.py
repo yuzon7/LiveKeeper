@@ -4,13 +4,17 @@ import os
 import queue
 import sys
 import threading
+import time
 from ctypes import wintypes
+
+from . import logs
 
 _user = ctypes.WinDLL("user32", use_last_error=True)
 _shell = ctypes.WinDLL("shell32", use_last_error=True)
 _kernel = ctypes.WinDLL("kernel32", use_last_error=True)
 LRESULT = ctypes.c_ssize_t
 WNDPROC = ctypes.WINFUNCTYPE(LRESULT, wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM)
+WM_QUERYENDSESSION, WM_ENDSESSION = 0x0011, 0x0016
 WM_TRAY, WM_NOTIFY_TEXT, WM_QUIT_TRAY = 0x8001, 0x8002, 0x8003
 MENU = [(1, "open", "開啟視窗"), (2, "toggle", "暫停 / 恢復監看"), (3, "quit", "結束程式")]
 
@@ -46,6 +50,8 @@ _user.AppendMenuW.argtypes = [wintypes.HMENU, wintypes.UINT, ctypes.c_size_t, wi
 _user.TrackPopupMenu.argtypes = [wintypes.HMENU, wintypes.UINT, *[ctypes.c_int] * 3, wintypes.HWND, wintypes.LPVOID]
 _user.DestroyMenu.argtypes = [wintypes.HMENU]
 _user.SetForegroundWindow.argtypes = [wintypes.HWND]
+_user.RegisterWindowMessageW.argtypes = [wintypes.LPCWSTR]
+_user.RegisterWindowMessageW.restype = wintypes.UINT
 _shell.Shell_NotifyIconW.argtypes = [wintypes.DWORD, ctypes.POINTER(_IconData)]
 _shell.ExtractIconW.restype = wintypes.HICON
 _shell.ExtractIconW.argtypes = [wintypes.HINSTANCE, wintypes.LPCWSTR, wintypes.UINT]
@@ -70,16 +76,24 @@ def _load_icon(instance):
 
 
 class Tray:
-    """在自己的執行緒執行。使用者操作放進 events 佇列: open / toggle / quit。"""
+    """在自己的執行緒執行。使用者操作放進 events 佇列: open / toggle / quit / endsession。"""
 
-    def __init__(self, tip):
+    _ADD_RETRIES = 5
+    _ADD_RETRY_DELAY = 1.0
+
+    def __init__(self, tip, on_endsession=None):
         self.events = queue.Queue()
         self._messages = queue.Queue()
         self._tip, self._window = tip, None
+        self._on_endsession = on_endsession
+        self._endsession_called = False
+        self.visible = False
+        self._taskbar_created = 0
+        self._closing = threading.Event()
         self._ready = threading.Event()
         self._thread = threading.Thread(target=self._run, daemon=True)
         self._thread.start()
-        self._ready.wait(5)
+        self._ready.wait(max(5.0, self._ADD_RETRIES * self._ADD_RETRY_DELAY + 2.0))
 
     def set_tip(self, tip):
         if tip != self._tip:
@@ -90,6 +104,7 @@ class Tray:
         self._post((title, text))
 
     def close(self):
+        self._closing.set()
         if self._window:
             _user.PostMessageW(self._window, WM_QUIT_TRAY, 0, 0)
             self._thread.join(2)
@@ -112,7 +127,14 @@ class Tray:
         self._taskbar_created = _user.RegisterWindowMessageW("TaskbarCreated")
         self._icon = _load_icon(instance)
         self._window = _user.CreateWindowExW(0, "TwitchVodTray", "", 0, 0, 0, 0, 0, None, None, instance, None)
-        self.visible = bool(_shell.Shell_NotifyIconW(0, ctypes.byref(self._data(7))))
+        added = False
+        for attempt in range(self._ADD_RETRIES):
+            added = bool(_shell.Shell_NotifyIconW(0, ctypes.byref(self._data(7))))
+            if added or self._closing.is_set():
+                break
+            if attempt + 1 < self._ADD_RETRIES:
+                self._closing.wait(self._ADD_RETRY_DELAY)
+        self.visible = added
         self._ready.set()
         message = wintypes.MSG()
         while _user.GetMessageW(ctypes.byref(message), None, 0, 0) > 0:
@@ -120,6 +142,18 @@ class Tray:
             _user.DispatchMessageW(ctypes.byref(message))
 
     def _handle(self, window, message, wparam, lparam):
+        if message == WM_QUERYENDSESSION:
+            return 1
+        if message == WM_ENDSESSION:
+            if wparam != 0:
+                self.events.put("endsession")
+                if self._on_endsession and not self._endsession_called:
+                    self._endsession_called = True
+                    try:
+                        self._on_endsession()
+                    except Exception:
+                        logs.get_logger("livekeeper.tray").exception("on_endsession callback failed")
+            return 0
         if message == WM_TRAY:
             if lparam & 0xFFFF == 0x0202:               # 左鍵放開
                 self.events.put("open")
@@ -134,8 +168,8 @@ class Tray:
                     data.title, data.info, data.info_flags = item[0][:63], item[1][:255], 0x11    # 資訊圖示、不出聲
                 _shell.Shell_NotifyIconW(1, ctypes.byref(data))
             return 0
-        if message == self._taskbar_created:            # 檔案總管重啟後要重新加入圖示
-            _shell.Shell_NotifyIconW(0, ctypes.byref(self._data(7)))
+        if self._taskbar_created and message == self._taskbar_created:            # 檔案總管重啟後要重新加入圖示
+            self.visible = bool(_shell.Shell_NotifyIconW(0, ctypes.byref(self._data(7))))
             return 0
         if message == WM_QUIT_TRAY:
             _shell.Shell_NotifyIconW(2, ctypes.byref(self._data(0)))

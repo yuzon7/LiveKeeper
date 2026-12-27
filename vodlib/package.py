@@ -76,11 +76,14 @@ def package(ffmpeg, segments, folder, output, init_files=None, on_progress=None,
     ready = sorted((s for s in segments if s.state == "done"), key=lambda s: s.index)
     if not ready:
         raise PackageError("沒有任何已下載完成的片段可以封裝")
-    seconds = max(1.0, sum(s.duration for s in ready))
+    expected_seconds = sum(s.duration for s in ready)
+    seconds = max(1.0, expected_seconds)
+    input_bytes = sum((s.size or os.path.getsize(os.path.join(folder, s.file))) for s in ready)
     command = [ffmpeg, "-y", "-nostdin", "-hide_banner", "-loglevel", "error", "-progress", "pipe:1",
                *write_list(ready, folder, init_files or {}),
                "-c", "copy", "-bsf:a", "aac_adtstoasc", "-f", "mp4", os.path.abspath(output)]
     success = False
+    last_out_time = 0.0
     with tempfile.TemporaryFile() as errors:        # 用檔案接錯誤輸出，避免訊息過多時互相卡住
         process = subprocess.Popen(command, cwd=folder, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                                    stderr=errors, creationflags=subprocess.CREATE_NO_WINDOW)
@@ -91,15 +94,26 @@ def package(ffmpeg, segments, folder, output, init_files=None, on_progress=None,
                 if stopped and stopped():
                     raise PackageError("封裝已中斷，分片仍保留")
                 match = re.match(rb"out_time=(\d+):(\d+):([\d.]+)", raw)
-                if match and on_progress:
+                if match:
                     at = int(match[1]) * 3600 + int(match[2]) * 60 + float(match[3])
-                    on_progress(min(100.0, 100 * at / seconds))
+                    last_out_time = max(last_out_time, at)
+                    if on_progress:
+                        on_progress(min(100.0, 100 * at / seconds))
             code = process.wait()
-            success = code == 0 and os.path.isfile(output)
-            if not success:
+            if code != 0 or not os.path.isfile(output):
                 errors.seek(0)
                 tail = errors.read().decode("utf-8", "replace").strip().splitlines()[-3:]
                 raise PackageError(f"ffmpeg 封裝失敗 (代碼 {code})\n  " + "\n  ".join(tail))
+            output_bytes = os.path.getsize(output)
+            if output_bytes <= 0:
+                raise PackageError("封裝成品為空檔，已保留暫存檔以免遺失影片")
+            if expected_seconds >= 10.0 and last_out_time > 0 and last_out_time < expected_seconds * 0.80:
+                raise PackageError(
+                    f"封裝成品長度異常（僅 {last_out_time:.1f} 秒，預期約 {expected_seconds:.1f} 秒），已保留暫存檔以免遺失影片")
+            if input_bytes >= 100_000 and output_bytes < input_bytes * 0.35:
+                raise PackageError(
+                    f"封裝成品大小異常（{output_bytes} bytes，原始分片 {input_bytes} bytes），已保留暫存檔以免遺失影片")
+            success = True
         finally:
             if process.poll() is None:
                 process.kill()

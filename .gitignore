@@ -5,8 +5,10 @@ __pycache__/
 
 # Runtime / personal data
 settings.json
+settings.json.bak
 settings.json.bad
 settings.json.tmp
+*.bak
 .running.lock
 error.log
 *.lnk

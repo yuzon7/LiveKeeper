@@ -4,6 +4,23 @@ $ProgressPreference = "SilentlyContinue"
 # LiveKeeper Windows x64 Portable Build Script
 Set-Location $PSScriptRoot
 
+$defaultPython = "C:\Users\yuzon7\AppData\Local\Python\pythoncore-3.15-64\python.exe"
+if ($env:PYTHON_EXE) {
+    if (Test-Path $env:PYTHON_EXE) {
+        $pythonExe = $env:PYTHON_EXE
+    } else {
+        $resolvedPy = Get-Command $env:PYTHON_EXE -ErrorAction SilentlyContinue
+        if (-not $resolvedPy) {
+            throw "PYTHON_EXE '$($env:PYTHON_EXE)' was not found."
+        }
+        $pythonExe = $resolvedPy.Source
+    }
+} elseif (Test-Path $defaultPython) {
+    $pythonExe = $defaultPython
+} else {
+    $pythonExe = "py"
+}
+
 $initContent = Get-Content "vodlib\__init__.py" -Raw -Encoding UTF8
 if ($initContent -match '__version__\s*=\s*"([^"]+)"') {
     $version = $matches[1]
@@ -12,13 +29,21 @@ if ($initContent -match '__version__\s*=\s*"([^"]+)"') {
 }
 
 Write-Host "==> Version: v$version" -ForegroundColor Cyan
+Write-Host "==> Python:  $pythonExe" -ForegroundColor Cyan
 
 Write-Host "==> Checking PyInstaller..." -ForegroundColor Cyan
-py -m PyInstaller --version
-if ($LASTEXITCODE -ne 0) {
+$prevEAP = $ErrorActionPreference
+$ErrorActionPreference = "Continue"
+& $pythonExe -m PyInstaller --version
+$pyiExit = $LASTEXITCODE
+$ErrorActionPreference = $prevEAP
+if ($pyiExit -ne 0) {
     Write-Host "PyInstaller not found. Installing..." -ForegroundColor Yellow
-    py -m pip install pyinstaller
-    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    $ErrorActionPreference = "Continue"
+    & $pythonExe -m pip install pyinstaller
+    $pipExit = $LASTEXITCODE
+    $ErrorActionPreference = $prevEAP
+    if ($pipExit -ne 0) { exit $pipExit }
 }
 
 $argsList = @(
@@ -27,7 +52,6 @@ $argsList = @(
     "--clean",
     "--onedir",
     "--windowed",
-    "--uac-admin",
     "--name", "LiveKeeper",
     "--icon", "ico\TwitchVodRecorder.ico",
     "--add-data", "ico\TwitchVodRecorder.ico;ico",
@@ -36,32 +60,48 @@ $argsList = @(
 )
 
 Write-Host "==> Building LiveKeeper.exe..." -ForegroundColor Cyan
-py @argsList
-if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+$ErrorActionPreference = "Continue"
+& $pythonExe @argsList
+$buildExit = $LASTEXITCODE
+$ErrorActionPreference = $prevEAP
+if ($buildExit -ne 0) { exit $buildExit }
 
 $ffmpeg = Get-Command ffmpeg -ErrorAction SilentlyContinue
-if ($ffmpeg) {
-    Write-Host "==> Bundling ffmpeg.exe from $($ffmpeg.Source)..." -ForegroundColor Cyan
-    Copy-Item $ffmpeg.Source "dist\LiveKeeper\ffmpeg.exe" -Force
-} else {
-    Write-Host "[WARN] ffmpeg.exe not found in PATH. Copy ffmpeg.exe into dist\LiveKeeper\ before zipping!" -ForegroundColor Yellow
+if (-not $ffmpeg -or -not (Test-Path $ffmpeg.Source)) {
+    throw "ffmpeg.exe not found in PATH. Install FFmpeg or add it to PATH before building."
 }
+$bundledFfmpeg = "dist\LiveKeeper\ffmpeg.exe"
+Write-Host "==> Bundling ffmpeg.exe from $($ffmpeg.Source)..." -ForegroundColor Cyan
+Copy-Item $ffmpeg.Source $bundledFfmpeg -Force
 
-if (Test-Path "FFMPEG_LICENSE.txt") {
-    Copy-Item "FFMPEG_LICENSE.txt" "dist\LiveKeeper\FFMPEG_LICENSE.txt" -Force
+$ErrorActionPreference = "Continue"
+$ffmpegVersionLine = (& $bundledFfmpeg -version | Select-Object -First 1)
+$ffmpegExit = $LASTEXITCODE
+$ErrorActionPreference = $prevEAP
+if ($ffmpegExit -ne 0 -or -not $ffmpegVersionLine) {
+    throw "Failed to inspect bundled ffmpeg.exe version (exit code $ffmpegExit)."
 }
+$ffmpegSha256 = (Get-FileHash $bundledFfmpeg -Algorithm SHA256).Hash
+Write-Host "==> FFmpeg version: $ffmpegVersionLine" -ForegroundColor Cyan
+Write-Host "==> FFmpeg SHA-256: $ffmpegSha256" -ForegroundColor Cyan
+
+if (!(Test-Path "FFMPEG_LICENSE.txt")) {
+    throw "FFMPEG_LICENSE.txt not found. Bundling FFmpeg requires shipping its license text."
+}
+Copy-Item "FFMPEG_LICENSE.txt" "dist\LiveKeeper\FFMPEG_LICENSE.txt" -Force
 
 $readme = @"
 LiveKeeper v$version (Windows x64 Portable)
 
 使用說明：
-1. 解壓縮整個資料夾到任意位置（建議不要放在 Program Files）。
-2. 雙擊 LiveKeeper.exe 啟動（會要求系統管理員權限）。
-3. 設定檔 settings.json 會建立在 LiveKeeper.exe 同一個資料夾。
+1. 解壓縮整個資料夾到任意位置。
+2. 雙擊 LiveKeeper.exe 啟動（不需系統管理員權限）。
+3. 設定檔 settings.json 與滾動式日誌會儲存在 %APPDATA%\LiveKeeper\，更新覆蓋程式資料夾不會遺失設定；
+   首次啟動若程式資料夾旁已有舊版 settings.json，會自動複製遷移過去。
 4. 預設影片儲存位置：%USERPROFILE%\Videos\TwitchVOD，可在主畫面下方修改。
 5. 遇到問題可點選程式右下方的「回報問題」，會自動前往官網並帶入版本號。
-6. 若曾勾選「開機時在背景啟動」，升級至 v1.0.2 後請取消勾選再重新勾選一次，
-   系統將改以工作排程器（最高權限）註冊開機自動啟動，避免被 Windows 阻擋。
+6. 若曾勾選「開機時在背景啟動」，升級後請取消勾選再重新勾選一次，
+   系統將改以一般權限的 Windows 啟動登錄機碼自動在背景啟動。
 
 關於 Microsoft Defender SmartScreen 提示：
 - 本軟體為免費開源工具，尚未購買昂貴的程式碼簽章憑證，因此首次啟動時

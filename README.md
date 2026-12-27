@@ -15,16 +15,17 @@
 - **全語系即時搜尋推測**：支援中文、日文、韓文、英文顯示名稱與帳號搜尋，即時顯示頭像與直播狀態。
 - **遊戲模式自動降載與限速**：偵測全螢幕遊戲時自動降低 CPU / 磁碟 I/O 優先權、套用限速上限，並暫緩封裝直到遊戲結束。
 - **自訂儲存與暫存位置**：可自由指定成品資料夾與 SSD 暫存資料夾，或交由程式自動挑選。
-- **免登入、無廣告、無遙測**：所有公開功能皆免登入 Twitch 帳號，設定檔完全保存在本機。
+- **免登入、免管理員權限、無廣告、無遙測**：所有公開功能皆免登入 Twitch 帳號，全程以一般使用者權限執行；設定檔與滾動式日誌統一儲存在本機 `%APPDATA%\LiveKeeper\`（選填的訂閱帳號 `auth-token` 以 Windows DPAPI 本機加密保存）。
 
 ## 快速開始
 
-1. 前往 [Releases](https://github.com/yuzon7/LiveKeeper/releases/latest) 下載 **`LiveKeeper-v1.0.2-win64.zip`**。
-2. 解壓縮到任意資料夾（建議不要放在 `Program Files`）。
-3. 雙擊 **`LiveKeeper.exe`** 啟動（會要求系統管理員權限）。
-   - 若首次啟動出現 Microsoft Defender SmartScreen「不明的發行者」提醒，這是尚未購買程式碼簽章憑證所致；比對 Release 頁面的 `SHA-256`（或檢視 [VirusTotal 掃描報告](https://www.virustotal.com/gui/file/7c286ca903e9093fa18ba34d972de90079feabd5339d0b8788020e47cdb013ad)）後點選 **「其他資訊 → 仍要執行」** 即可。
+1. 前往 [Releases](https://github.com/yuzon7/LiveKeeper/releases/latest) 下載 **`LiveKeeper-v1.0.3-win64.zip`**。
+2. 解壓縮到任意資料夾即可使用（設定檔 `settings.json` 與滾動式日誌皆保存在 `%APPDATA%\LiveKeeper\`，日後更新覆蓋程式資料夾不會遺失設定；若從舊版升級且程式資料夾旁已有 `settings.json`，首次啟動會自動遷移過去）。
+3. 雙擊 **`LiveKeeper.exe`** 啟動（免系統管理員權限）。
+   - 若首次啟動出現 Microsoft Defender SmartScreen「不明的發行者」提醒，這是尚未購買程式碼簽章憑證所致；請先比對當版本 Release 頁面提供的 `SHA-256` 驗證碼（以及該版本的 VirusTotal 掃描報告連結），確認無誤後點選 **「其他資訊 → 仍要執行」** 即可。
 4. 在上方搜尋並加入實況主，勾選「開台自動錄製」即可開始背景監看。
-   - 升級自 v1.0.0 且原本有勾選「開機時在背景啟動」的使用者，請取消勾選再重新勾選一次，讓程式改以工作排程器（最高權限）註冊開機啟動。
+   - 若需錄製僅限訂閱者觀看的內容，可點選「帳號授權…」設定 `auth-token`，金鑰會透過 Windows DPAPI 以目前本機使用者憑證加密儲存。
+   - 若升級自舊版且原本有勾選「開機時在背景啟動」，請取消勾選再重新勾選一次，讓程式改以一般使用者權限在開機時自動背景啟動。
 
 ## 系統需求
 
@@ -46,7 +47,7 @@ powershell -ExecutionPolicy Bypass -File build_exe.ps1
 
 ## 問題回報與建議
 
-在軟體主畫面下方點選 **「回報問題」**，或直接前往 [GitHub Issues](https://github.com/yuzon7/LiveKeeper/issues/new) 填寫版本號與錯誤說明（可附上 `error.log`）。
+在軟體主畫面下方點選 **「回報問題」**，或直接前往 [GitHub Issues](https://github.com/yuzon7/LiveKeeper/issues/new) 填寫版本號與錯誤說明（可附上 `%APPDATA%\LiveKeeper\logs\livekeeper.log` 或 `error.log`，日誌已自動遮蔽敏感憑證）。
 
 ## 贊助支持
 

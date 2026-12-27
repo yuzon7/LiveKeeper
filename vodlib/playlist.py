@@ -7,6 +7,7 @@ from urllib.parse import urljoin, urlsplit
 from .net import GONE, HttpStatusError, NetworkError
 
 SEGMENT_NAME = re.compile(r"^(?P<stem>.*?)(?:-(?P<mark>unmuted|muted))?(?P<ext>\.(?:ts|mp4|m4s))$")
+AD_TITLE = re.compile(r"amazon|twitch-stitched-ad|stitched-ad", re.IGNORECASE)
 
 
 class PlaylistError(Exception):
@@ -46,6 +47,9 @@ class Playlist:
     ended: bool = False
     quality: str = ""
     inherited_query: str = ""
+    target_duration: float = 0.0
+    media_sequence: int = 0
+    is_live_hls: bool = False
 
     @property
     def seconds(self):
@@ -74,14 +78,40 @@ def parse(text, base_url):
     playlist = Playlist(base_url)
     duration = clock = 0.0
     init_url, stream_info = "", None
+    in_ad = ad_seen_segment = in_scte35 = extinf_ad = False
     for line in (raw.strip() for raw in text.splitlines()):
         if not line:
             continue
         if line.startswith("#EXTINF:"):
-            match = re.match(r"#EXTINF:\s*([\d.]+)", line)
+            match = re.match(r"#EXTINF:\s*([\d.]+)(?:,(.*))?", line)
             duration = float(match[1]) if match else 0.0
+            title = match[2].strip() if match and match[2] else ""
+            extinf_ad = bool(title and AD_TITLE.search(title))
         elif line.startswith("#EXT-X-STREAM-INF:"):
             stream_info = line
+        elif line.startswith("#EXT-X-TARGETDURATION:"):
+            match = re.match(r"#EXT-X-TARGETDURATION:\s*([\d.]+)", line)
+            if match:
+                playlist.target_duration = float(match[1])
+        elif line.startswith("#EXT-X-MEDIA-SEQUENCE:"):
+            match = re.match(r"#EXT-X-MEDIA-SEQUENCE:\s*(\d+)", line)
+            if match:
+                playlist.media_sequence = int(match[1])
+        elif line.startswith("#EXT-X-DATERANGE:"):
+            upper = line.upper()
+            if "SCTE35-IN" in upper:
+                in_ad = ad_seen_segment = False
+            elif "TWITCH-STITCHED-AD" in upper or "SCTE35-OUT" in upper:
+                in_ad, ad_seen_segment = True, False
+            else:
+                in_ad = ad_seen_segment = False
+        elif line.startswith("#EXT-X-SCTE35-OUT"):
+            in_scte35 = True
+        elif line.startswith("#EXT-X-SCTE35-IN"):
+            in_scte35 = False
+        elif line == "#EXT-X-DISCONTINUITY":
+            if in_ad and ad_seen_segment:
+                in_ad = ad_seen_segment = False
         elif line.startswith("#EXT-X-ENDLIST"):
             playlist.ended = True
         elif line.startswith("#EXT-X-MAP:"):
@@ -95,18 +125,32 @@ def parse(text, base_url):
             continue
         else:
             url = urljoin(base_url, line)
-            if urlsplit(url).scheme not in ("http", "https"):
+            parts = urlsplit(url)
+            if parts.scheme not in ("http", "https"):
                 raise PlaylistError("清單含有不支援的位址")
             if stream_info is not None:
                 playlist.variants.append((_quality(stream_info), url))
                 stream_info = None
                 continue
-            match = SEGMENT_NAME.match(urlsplit(url).path)
+            path_lower = parts.path.lower()
+            url_is_ad = (
+                "/stitched-ad" in path_lower
+                or "amazon-adsystem" in path_lower
+                or "amazon-adsystem" in parts.netloc.lower()
+            )
+            if in_ad or in_scte35 or extinf_ad or url_is_ad:
+                if in_ad:
+                    ad_seen_segment = True
+                duration = 0.0
+                extinf_ad = False
+                continue
+            match = SEGMENT_NAME.match(parts.path)
             playlist.segments.append(Segment(
                 index=len(playlist.segments), start=clock, duration=duration, url=url,
                 mark=(match and match["mark"]) or "", candidates=make_candidates(url), init_url=init_url))
             clock += duration
             duration = 0.0
+            extinf_ad = False
     return playlist
 
 

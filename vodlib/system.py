@@ -1,23 +1,25 @@
-"""Windows 整合: 遊戲偵測、低優先權、防睡眠、限速與開機啟動。"""
+"""Windows 整合: 遊戲偵測、低優先權、防睡眠、限速、秘密加密與開機啟動。"""
+import base64
+import binascii
 import ctypes
 import os
+import shlex
 import subprocess
 import sys
-import tempfile
 import threading
 import time
 import winreg
-import xml.etree.ElementTree as ET
 from ctypes import wintypes
-from types import SimpleNamespace
-from xml.sax.saxutils import escape as _xml_escape
 
 _kernel = ctypes.WinDLL("kernel32", use_last_error=True)
 _user = ctypes.WinDLL("user32", use_last_error=True)
+_crypt = ctypes.WinDLL("crypt32", use_last_error=True)
 _kernel.GetCurrentThread.restype = wintypes.HANDLE
 _kernel.GetCurrentProcess.restype = wintypes.HANDLE
 _kernel.SetThreadPriority.argtypes = [wintypes.HANDLE, ctypes.c_int]
 _kernel.SetPriorityClass.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+_kernel.LocalFree.argtypes = [ctypes.c_void_p]
+_kernel.LocalFree.restype = ctypes.c_void_p
 _user.GetForegroundWindow.restype = wintypes.HWND
 _user.MonitorFromWindow.argtypes = [wintypes.HWND, wintypes.DWORD]
 _user.MonitorFromWindow.restype = wintypes.HMONITOR
@@ -25,8 +27,37 @@ _user.GetWindowRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
 _user.GetClassNameW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
 
 RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
-RUN_NAME = "TwitchVodRecorder"
+RUN_NAME = "LiveKeeper"
+LEGACY_RUN_NAME = "TwitchVodRecorder"
 TASK_NAME = "LiveKeeper"
+_DPAPI_PREFIX = "dpapi:"
+_CRYPTPROTECT_UI_FORBIDDEN = 0x01
+
+
+class _DATA_BLOB(ctypes.Structure):
+    _fields_ = [("cbData", wintypes.DWORD), ("pbData", ctypes.POINTER(ctypes.c_char))]
+
+
+_crypt.CryptProtectData.argtypes = [
+    ctypes.POINTER(_DATA_BLOB),
+    wintypes.LPCWSTR,
+    ctypes.POINTER(_DATA_BLOB),
+    ctypes.c_void_p,
+    ctypes.c_void_p,
+    wintypes.DWORD,
+    ctypes.POINTER(_DATA_BLOB),
+]
+_crypt.CryptProtectData.restype = wintypes.BOOL
+_crypt.CryptUnprotectData.argtypes = [
+    ctypes.POINTER(_DATA_BLOB),
+    ctypes.POINTER(wintypes.LPWSTR),
+    ctypes.POINTER(_DATA_BLOB),
+    ctypes.c_void_p,
+    ctypes.c_void_p,
+    wintypes.DWORD,
+    ctypes.POINTER(_DATA_BLOB),
+]
+_crypt.CryptUnprotectData.restype = wintypes.BOOL
 
 
 class _MonitorInfo(ctypes.Structure):
@@ -34,6 +65,54 @@ class _MonitorInfo(ctypes.Structure):
 
 
 _user.GetMonitorInfoW.argtypes = [wintypes.HMONITOR, ctypes.POINTER(_MonitorInfo)]
+
+
+def protect_secret(text):
+    """以 Windows DPAPI 加密敏感字串 (如 auth-token)，只允許目前 Windows 使用者解密。"""
+    if not text:
+        return ""
+    if text.startswith(_DPAPI_PREFIX):
+        return text
+    raw = text.encode("utf-8")
+    buf = ctypes.create_string_buffer(raw, len(raw))
+    in_blob = _DATA_BLOB(len(raw), ctypes.cast(buf, ctypes.POINTER(ctypes.c_char)))
+    out_blob = _DATA_BLOB()
+    if not _crypt.CryptProtectData(ctypes.byref(in_blob), "LiveKeeper", None, None, None,
+                                   _CRYPTPROTECT_UI_FORBIDDEN, ctypes.byref(out_blob)):
+        raise OSError(ctypes.get_last_error(), "CryptProtectData failed")
+    try:
+        cipher = ctypes.string_at(out_blob.pbData, out_blob.cbData)
+    finally:
+        _kernel.LocalFree(ctypes.cast(out_blob.pbData, ctypes.c_void_p))
+    return _DPAPI_PREFIX + base64.b64encode(cipher).decode("ascii")
+
+
+def unprotect_secret(value):
+    """解密 DPAPI 字串；相容舊版明文直接回傳。解密失敗或毀損時回傳空字串。"""
+    if not value or not isinstance(value, str):
+        return ""
+    if not value.startswith(_DPAPI_PREFIX):
+        return value
+    try:
+        cipher = base64.b64decode(value[len(_DPAPI_PREFIX):], validate=True)
+    except (ValueError, binascii.Error):
+        return ""
+    if not cipher:
+        return ""
+    buf = ctypes.create_string_buffer(cipher, len(cipher))
+    in_blob = _DATA_BLOB(len(cipher), ctypes.cast(buf, ctypes.POINTER(ctypes.c_char)))
+    out_blob = _DATA_BLOB()
+    if not _crypt.CryptUnprotectData(ctypes.byref(in_blob), None, None, None, None,
+                                     _CRYPTPROTECT_UI_FORBIDDEN, ctypes.byref(out_blob)):
+        return ""
+    try:
+        plain = ctypes.string_at(out_blob.pbData, out_blob.cbData)
+    finally:
+        _kernel.LocalFree(ctypes.cast(out_blob.pbData, ctypes.c_void_p))
+    try:
+        return plain.decode("utf-8")
+    except UnicodeDecodeError:
+        return ""
 
 
 def fullscreen_active():
@@ -120,237 +199,82 @@ def keep_awake(enabled):
 
 def _start_command():
     if getattr(sys, "frozen", False):
-        return f'"{sys.executable}" --tray'
+        return f'"{os.path.abspath(sys.executable)}" --tray'
     folder = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    python = os.path.join(os.path.dirname(sys.executable), "pythonw.exe")
+    python = os.path.join(os.path.dirname(os.path.abspath(sys.executable)), "pythonw.exe")
     return f'"{python}" "{os.path.join(folder, "main.py")}" --tray'
 
 
-def _is_admin():
+def _split_command(command):
     try:
-        return bool(ctypes.windll.shell32.IsUserAnAdmin())
+        parts = shlex.split(command or "", posix=False)
+    except ValueError:
+        return []
+    return [part.strip('"') for part in parts if part.strip('"')]
+
+
+def _commands_match(actual, expected):
+    actual_parts = _split_command(actual)
+    expected_parts = _split_command(expected)
+    if not actual_parts or not expected_parts:
+        return False
+    if ("--tray" in (p.lower() for p in actual_parts)) != ("--tray" in (p.lower() for p in expected_parts)):
+        return False
+    actual_non_flags = [os.path.normcase(os.path.normpath(p)) for p in actual_parts if not p.startswith("--")]
+    expected_non_flags = [os.path.normcase(os.path.normpath(p)) for p in expected_parts if not p.startswith("--")]
+    return actual_non_flags == expected_non_flags
+
+
+def _legacy_scheduled_task_exists():
+    try:
+        res = subprocess.run(
+            ["schtasks", "/Query", "/TN", TASK_NAME],
+            capture_output=True,
+            creationflags=subprocess.CREATE_NO_WINDOW,
+        )
+        return res.returncode == 0
     except OSError:
         return False
 
 
-def _use_scheduled_task():
-    return getattr(sys, "frozen", False) or _is_admin()
-
-
-def _decode_output(data):
-    if not data:
-        return ""
-    if isinstance(data, str):
-        return data
-    if data.startswith((b"\xff\xfe", b"\xfe\xff")) or b"\x00" in data:
-        return data.decode("utf-16", errors="replace").lstrip("\ufeff")
+def _clear_legacy_scheduled_task(allow_elevate=False):
+    if not _legacy_scheduled_task_exists():
+        return True
     try:
-        return data.decode("utf-8")
-    except UnicodeDecodeError:
-        return data.decode("mbcs", errors="replace")
-
-
-def _current_user_id():
-    advapi = ctypes.WinDLL("advapi32", use_last_error=True)
-    advapi.OpenProcessToken.argtypes = [wintypes.HANDLE, wintypes.DWORD, ctypes.POINTER(wintypes.HANDLE)]
-    advapi.OpenProcessToken.restype = wintypes.BOOL
-    advapi.GetTokenInformation.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD, ctypes.POINTER(wintypes.DWORD)]
-    advapi.GetTokenInformation.restype = wintypes.BOOL
-    advapi.ConvertSidToStringSidW.argtypes = [ctypes.c_void_p, ctypes.POINTER(wintypes.LPWSTR)]
-    advapi.ConvertSidToStringSidW.restype = wintypes.BOOL
-    _kernel.CloseHandle.argtypes = [wintypes.HANDLE]
-    _kernel.CloseHandle.restype = wintypes.BOOL
-    _kernel.LocalFree.argtypes = [ctypes.c_void_p]
-    _kernel.LocalFree.restype = ctypes.c_void_p
-
-    class _SIDAndAttributes(ctypes.Structure):
-        _fields_ = [("Sid", ctypes.c_void_p), ("Attributes", wintypes.DWORD)]
-
-    class _TokenUser(ctypes.Structure):
-        _fields_ = [("User", _SIDAndAttributes)]
-
-    token = wintypes.HANDLE()
-    if advapi.OpenProcessToken(_kernel.GetCurrentProcess(), 0x0008, ctypes.byref(token)):
-        try:
-            size = wintypes.DWORD(0)
-            advapi.GetTokenInformation(token, 1, None, 0, ctypes.byref(size))
-            if size.value:
-                buf = ctypes.create_string_buffer(size.value)
-                if advapi.GetTokenInformation(token, 1, buf, size.value, ctypes.byref(size)):
-                    user = _TokenUser.from_buffer(buf)
-                    sid_str = wintypes.LPWSTR()
-                    if advapi.ConvertSidToStringSidW(user.User.Sid, ctypes.byref(sid_str)):
-                        try:
-                            if sid_str.value:
-                                return sid_str.value
-                        finally:
-                            _kernel.LocalFree(ctypes.cast(sid_str, ctypes.c_void_p))
-        finally:
-            _kernel.CloseHandle(token)
-
-    domain = os.environ.get("USERDOMAIN", "")
-    username = os.environ.get("USERNAME", "")
-    return f"{domain}\\{username}" if domain and username else username
-
-
-def _task_exec_parts():
-    if getattr(sys, "frozen", False):
-        exe = os.path.abspath(sys.executable)
-        return exe, "--tray", os.path.dirname(exe)
-    folder = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    pythonw = os.path.join(os.path.dirname(os.path.abspath(sys.executable)), "pythonw.exe")
-    script = os.path.join(folder, "main.py")
-    return pythonw, f'"{script}" --tray', folder
-
-
-def _build_task_xml(user_id=None, exec_parts=None):
-    user = _xml_escape(user_id if user_id is not None else _current_user_id())
-    command, arguments, workdir = exec_parts if exec_parts is not None else _task_exec_parts()
-    quoted_cmd = f'"{command}"' if " " in command and not (command.startswith('"') and command.endswith('"')) else command
-    cmd_xml = _xml_escape(quoted_cmd)
-    args_xml = _xml_escape(arguments)
-    workdir_xml = _xml_escape(workdir)
-    return (
-        '<?xml version="1.0" encoding="UTF-16"?>\r\n'
-        '<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">\r\n'
-        '  <Triggers>\r\n'
-        '    <LogonTrigger>\r\n'
-        '      <Enabled>true</Enabled>\r\n'
-        f'      <UserId>{user}</UserId>\r\n'
-        '      <Delay>PT5S</Delay>\r\n'
-        '    </LogonTrigger>\r\n'
-        '  </Triggers>\r\n'
-        '  <Principals>\r\n'
-        '    <Principal id="Author">\r\n'
-        f'      <UserId>{user}</UserId>\r\n'
-        '      <LogonType>InteractiveToken</LogonType>\r\n'
-        '      <RunLevel>HighestAvailable</RunLevel>\r\n'
-        '    </Principal>\r\n'
-        '  </Principals>\r\n'
-        '  <Settings>\r\n'
-        '    <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>\r\n'
-        '    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>\r\n'
-        '    <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>\r\n'
-        '    <AllowHardTerminate>false</AllowHardTerminate>\r\n'
-        '    <StartWhenAvailable>true</StartWhenAvailable>\r\n'
-        '    <RunOnlyIfNetworkAvailable>false</RunOnlyIfNetworkAvailable>\r\n'
-        '    <AllowStartOnDemand>true</AllowStartOnDemand>\r\n'
-        '    <Enabled>true</Enabled>\r\n'
-        '    <Hidden>false</Hidden>\r\n'
-        '    <RunOnlyIfIdle>false</RunOnlyIfIdle>\r\n'
-        '    <WakeToRun>false</WakeToRun>\r\n'
-        '    <ExecutionTimeLimit>PT0S</ExecutionTimeLimit>\r\n'
-        '    <Priority>7</Priority>\r\n'
-        '  </Settings>\r\n'
-        '  <Actions Context="Author">\r\n'
-        '    <Exec>\r\n'
-        f'      <Command>{cmd_xml}</Command>\r\n'
-        f'      <Arguments>{args_xml}</Arguments>\r\n'
-        f'      <WorkingDirectory>{workdir_xml}</WorkingDirectory>\r\n'
-        '    </Exec>\r\n'
-        '  </Actions>\r\n'
-        '</Task>\r\n'
-    )
-
-
-def _parse_task_exec(xml_text):
-    text = (xml_text or "").lstrip("\ufeff").strip()
-    if not text:
-        return "", ""
-    # Task Scheduler XML 宣告 UTF-16，ET.fromstring 解析 str 時須改為無衝突宣告或直接去除 encoding 屬性
-    if text.startswith("<?xml"):
-        end = text.find("?>")
-        if end != -1:
-            text = text[end + 2:].lstrip()
-    try:
-        root = ET.fromstring(text)
-    except ET.ParseError:
-        return "", ""
-    cmd = ""
-    args = ""
-    for elem in root.iter():
-        tag = elem.tag.rsplit("}", 1)[-1]
-        if tag == "Command" and not cmd:
-            cmd = elem.text or ""
-        elif tag == "Arguments" and not args:
-            args = elem.text or ""
-    return cmd, args
-
-
-def _run_schtasks(*args):
-    res = subprocess.run(
-        ["schtasks", *args],
-        capture_output=True,
-        creationflags=subprocess.CREATE_NO_WINDOW,
-    )
-    return SimpleNamespace(
-        returncode=res.returncode,
-        stdout=_decode_output(res.stdout),
-        stderr=_decode_output(res.stderr),
-    )
-
-
-def _clear_run_key():
-    try:
-        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY, 0, winreg.KEY_SET_VALUE) as key:
-            winreg.DeleteValue(key, RUN_NAME)
+        res = subprocess.run(
+            ["schtasks", "/Delete", "/TN", TASK_NAME, "/F"],
+            capture_output=True,
+            creationflags=subprocess.CREATE_NO_WINDOW,
+        )
+        if res.returncode == 0:
+            return True
     except OSError:
         pass
+    if allow_elevate:
+        try:
+            ctypes.windll.shell32.ShellExecuteW(
+                None, "runas", "schtasks.exe", f'/Delete /TN "{TASK_NAME}" /F', None, 0
+            )
+        except OSError:
+            pass
+    return not _legacy_scheduled_task_exists()
 
 
 def autostart_enabled():
-    if _use_scheduled_task():
-        res = _run_schtasks("/Query", "/TN", TASK_NAME, "/XML")
-        if res.returncode != 0:
-            return False
-        cmd, args = _parse_task_exec(res.stdout)
-        if not cmd or "--tray" not in args:
-            return False
-        expected_cmd, _, workdir = _task_exec_parts()
-        actual_norm = os.path.normcase(os.path.normpath(cmd.strip().strip('"')))
-        expected_norm = os.path.normcase(os.path.normpath(expected_cmd))
-        if actual_norm != expected_norm:
-            return False
-        if not getattr(sys, "frozen", False):
-            script_norm = os.path.normcase(os.path.normpath(os.path.join(workdir, "main.py")))
-            args_norm = os.path.normcase(args.replace("/", "\\"))
-            return script_norm in args_norm
-        return True
     try:
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY) as key:
-            return winreg.QueryValueEx(key, RUN_NAME)[0] == _start_command()
+            value = winreg.QueryValueEx(key, RUN_NAME)[0]
+            return _commands_match(value, _start_command())
     except OSError:
         return False
 
 
 def set_autostart(enabled):
-    if _use_scheduled_task():
-        _clear_run_key()
-        if enabled:
-            if not _is_admin():
-                raise OSError("需要系統管理員權限才能建立開機自動啟動排程，請以系統管理員身分執行 LiveKeeper。")
-            xml_path = None
-            try:
-                with tempfile.NamedTemporaryFile(mode="w", encoding="utf-16", suffix=".xml", delete=False) as tmp:
-                    tmp.write(_build_task_xml())
-                    xml_path = tmp.name
-                res = _run_schtasks("/Create", "/TN", TASK_NAME, "/XML", xml_path, "/F")
-            finally:
-                if xml_path and os.path.exists(xml_path):
-                    try:
-                        os.unlink(xml_path)
-                    except OSError:
-                        pass
-            if res.returncode != 0:
-                raise OSError((res.stderr or res.stdout or "schtasks failed").strip())
-            if not autostart_enabled():
-                raise OSError("工作排程建立後驗證失敗，請確認系統權限。")
-        else:
-            res = _run_schtasks("/Delete", "/TN", TASK_NAME, "/F")
-            if res.returncode != 0 and autostart_enabled():
-                raise OSError((res.stderr or res.stdout or "schtasks failed").strip())
-        return
     with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY, 0, winreg.KEY_SET_VALUE) as key:
+        try:
+            winreg.DeleteValue(key, LEGACY_RUN_NAME)
+        except FileNotFoundError:
+            pass
         if enabled:
             winreg.SetValueEx(key, RUN_NAME, 0, winreg.REG_SZ, _start_command())
         else:
@@ -358,3 +282,4 @@ def set_autostart(enabled):
                 winreg.DeleteValue(key, RUN_NAME)
             except FileNotFoundError:
                 pass
+    _clear_legacy_scheduled_task(allow_elevate=True)

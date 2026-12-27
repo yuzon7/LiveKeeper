@@ -145,6 +145,50 @@ class EngineTest(unittest.TestCase):
         package.package(FFMPEG, playlist.segments, self.work.path, output, init)
         self.assertAlmostEqual(duration(output), 6, delta=0.3)
 
+    def test_live_feed_refreshes_on_403_and_marks_expired(self):
+        self.mock.add("/v/old.m3u8", status=403)
+        self.mock.add("/v/new.m3u8", body=m3u8("0.ts", "1.ts", seconds=2))
+        playlist = pl.Playlist(self.mock.base + "/v/old.m3u8", [
+            pl.Segment(index=0, start=0, duration=2, url=self.mock.base + "/v/0.ts",
+                       mark="", candidates=[("plain", self.mock.base + "/v/0.ts")])
+        ], ended=False)
+        calls = []
+
+        def refresh_ok():
+            calls.append("refresh")
+            return self.mock.base + "/v/new.m3u8"
+
+        feed = LiveFeed(self.client, playlist, interval=0.05, refresh=refresh_ok)
+        updates = list(feed.updates(threading.Event()))
+        self.assertEqual(calls, ["refresh"])
+        self.assertTrue(feed.ended)
+        self.assertFalse(feed.expired)
+        self.assertEqual(len(updates), 1)
+        self.assertEqual([s.index for s in updates[0]], [1])
+
+        # Persistent 403 when refresh returns None must mark expired=True, NOT ended=True
+        playlist2 = pl.Playlist(self.mock.base + "/v/old.m3u8", [
+            pl.Segment(index=0, start=0, duration=2, url=self.mock.base + "/v/0.ts",
+                       mark="", candidates=[("plain", self.mock.base + "/v/0.ts")])
+        ], ended=False)
+        feed2 = LiveFeed(self.client, playlist2, interval=0.01, refresh=lambda: None)
+        list(feed2.updates(threading.Event()))
+        self.assertTrue(feed2.expired)
+        self.assertFalse(feed2.ended)
+
+    def test_package_rejects_truncated_output(self):
+        from unittest import mock as _mock
+        data = media()
+        self.mock.add("/v/0.ts", body=data["v0.ts"])
+        playlist = self.probed("0.ts", seconds=2)
+        self.engine(playlist).run()
+        playlist.segments[0].duration = 120.0
+        output = os.path.join(self.root, "trunc.mp4")
+        # 模擬 ffmpeg 回報長度遠短於預期且回傳 0
+        with self.assertRaisesRegex(package.PackageError, "長度異常"):
+            package.package(FFMPEG, playlist.segments, self.work.path, output)
+        self.assertFalse(os.path.exists(output), "異常成品應被移除，暫存檔必須保留")
+
     def test_game_limit(self):
         self.mock.add("/v/1.ts", body=b"x" * 3_000_000)
         playlist = self.probed("1.ts")
@@ -188,6 +232,102 @@ class FilesTest(unittest.TestCase):
             found[0]._info = {"name": "2026-12-24 羅傑 - 標題 - 副標"}.get
             self.assertEqual(found[0].folder_name, "羅傑", "舊版暫存由檔名判斷實況主")
             self.assertTrue(found[0].remove() and active.remove())
+
+    def test_segment_validation_and_legacy_migration(self):
+        data = media()
+        with tempfile.TemporaryDirectory() as root:
+            good_ts = os.path.join(root, "seg_000000.ts")
+            nul_ts = os.path.join(root, "seg_000001.ts")
+            short_ts = os.path.join(root, "seg_000002.ts")
+            good_mp4 = os.path.join(root, "init_0.mp4")
+            nul_mp4 = os.path.join(root, "seg_000003.mp4")
+            with open(good_ts, "wb") as f:
+                f.write(data["v0.ts"])
+            with open(nul_ts, "wb") as f:
+                f.write(b"\x00" * 4096)
+            with open(short_ts, "wb") as f:
+                f.write(b"\x47" * 100)
+            with open(good_mp4, "wb") as f:
+                f.write(data["init-0.mp4"])
+            with open(nul_mp4, "wb") as f:
+                f.write(b"\x00" * 2048)
+
+            self.assertTrue(files.is_valid_segment(good_ts))
+            self.assertFalse(files.is_valid_segment(nul_ts))
+            self.assertFalse(files.is_valid_segment(short_ts))
+            self.assertTrue(files.is_valid_segment(good_mp4))
+            self.assertFalse(files.is_valid_segment(nul_mp4))
+            self.assertFalse(files.is_valid_segment(os.path.join(root, "missing.ts")))
+
+            # Migration copies legacy settings.json and .bak only if destination does not exist
+            legacy_dir = os.path.join(root, "legacy")
+            data_dir = os.path.join(root, "appdata")
+            os.mkdir(legacy_dir)
+            with open(os.path.join(legacy_dir, "settings.json"), "w", encoding="utf-8") as f:
+                f.write('{"save_dir": "D:/VOD"}')
+            with open(os.path.join(legacy_dir, "settings.json.bak"), "w", encoding="utf-8") as f:
+                f.write('{"save_dir": "E:/VOD"}')
+            self.assertTrue(files.migrate_legacy_settings(legacy_dir, data_dir))
+            self.assertTrue(os.path.isfile(os.path.join(data_dir, "settings.json")))
+            self.assertTrue(os.path.isfile(os.path.join(data_dir, "settings.json.bak")))
+            self.assertFalse(files.migrate_legacy_settings(legacy_dir, data_dir))
+
+    def test_choose_temp_root_ssd_low_space_and_free_bytes(self):
+        from collections import namedtuple
+        from unittest import mock
+
+        Usage = namedtuple("Usage", "total used free")
+        gb = 1024 ** 3
+        needed = 10 * gb  # threshold = needed + RESERVE_BYTES (30 GB)
+
+        # Real drive returns int; OSError returns None
+        self.assertIsInstance(files.free_bytes(tempfile.gettempdir()), int)
+        with mock.patch("vodlib.files.shutil.disk_usage", side_effect=OSError("missing")):
+            self.assertIsNone(files.free_bytes("Z:\\nonexistent"))
+
+        save_dir = "D:\\VOD"
+        roots = ["C:\\Temp\\TwitchVOD", "E:\\TwitchVOD_temp", "F:\\TwitchVOD_temp", save_dir]
+        ssd_map = {"C": True, "D": True, "E": True, "F": False}
+
+        def fake_is_ssd(path):
+            return ssd_map.get(path[0].upper(), False)
+
+        # Case 1: save_dir is SSD with low space -> picks SSD with most free space >= threshold (ignores HDD F:)
+        usage_low = {
+            "C:\\": Usage(500 * gb, 450 * gb, 50 * gb),
+            "D:\\": Usage(500 * gb, 480 * gb, 20 * gb),   # < 30 GB
+            "E:\\": Usage(1000 * gb, 800 * gb, 200 * gb), # SSD, largest >= 30 GB
+            "F:\\": Usage(4000 * gb, 100 * gb, 3900 * gb),# HDD, should be ignored
+        }
+        with mock.patch("vodlib.files.is_ssd", side_effect=fake_is_ssd), \
+             mock.patch("vodlib.files.temp_roots", return_value=roots), \
+             mock.patch("vodlib.files.shutil.disk_usage", side_effect=lambda p: usage_low[p.upper()]):
+            self.assertEqual(files.choose_temp_root(save_dir, needed), "E:\\TwitchVOD_temp")
+
+        # Case 2: save_dir is SSD with enough space -> returns save_dir immediately
+        usage_ok = dict(usage_low, **{"D:\\": Usage(500 * gb, 400 * gb, 100 * gb)})
+        with mock.patch("vodlib.files.is_ssd", side_effect=fake_is_ssd), \
+             mock.patch("vodlib.files.temp_roots", return_value=roots), \
+             mock.patch("vodlib.files.shutil.disk_usage", side_effect=lambda p: usage_ok[p.upper()]):
+            self.assertEqual(files.choose_temp_root(save_dir, needed), save_dir)
+
+        # Case 3: save_dir is SSD with low space and NO other SSD has enough -> falls back to save_dir
+        usage_all_low = {
+            "C:\\": Usage(500 * gb, 490 * gb, 10 * gb),
+            "D:\\": Usage(500 * gb, 480 * gb, 20 * gb),
+            "E:\\": Usage(1000 * gb, 985 * gb, 15 * gb),
+            "F:\\": Usage(4000 * gb, 100 * gb, 3900 * gb),
+        }
+        with mock.patch("vodlib.files.is_ssd", side_effect=fake_is_ssd), \
+             mock.patch("vodlib.files.temp_roots", return_value=roots), \
+             mock.patch("vodlib.files.shutil.disk_usage", side_effect=lambda p: usage_all_low[p.upper()]):
+            self.assertEqual(files.choose_temp_root(save_dir, needed), save_dir)
+
+        # Case 4: save_dir is SSD and disk_usage fails -> returns save_dir
+        with mock.patch("vodlib.files.is_ssd", side_effect=fake_is_ssd), \
+             mock.patch("vodlib.files.temp_roots", return_value=roots), \
+             mock.patch("vodlib.files.shutil.disk_usage", side_effect=OSError("io error")):
+            self.assertEqual(files.choose_temp_root(save_dir, needed), save_dir)
 
 
 if __name__ == "__main__":

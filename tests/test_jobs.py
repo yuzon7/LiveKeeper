@@ -2,12 +2,15 @@ import json
 import os
 import shutil
 import tempfile
+import threading
 import unittest
+from collections import namedtuple
 from datetime import datetime, timedelta, timezone
+from unittest import mock as _mock
 
 from tests.mock import FFMPEG, MockServer, Route, duration, m3u8, media, wait_for
 from vodlib import files, jobs as J
-from vodlib.net import Client
+from vodlib.net import Client, NetworkError
 from vodlib.twitch import ArchivedVideo, Channel, RestrictedVodError, Twitch, TwitchError, VideoInfo
 
 
@@ -19,22 +22,43 @@ class FakeTwitch(Twitch):
     def __init__(self, base):
         super().__init__(Client(timeout=3), gql_url=base + "/gql")
         self.base, self.found = base, []
+        self.video_error = None
+        self.live_error = None
+        self.video_calls = []
 
     def video(self, video_id):
+        self.video_calls.append(video_id)
+        if self.video_error:
+            err = self.video_error
+            raise err
         if video_id == "404":
             raise TwitchError("找不到這支影片")
         if video_id == "999999999":
             raise RestrictedVodError("此 VOD 為訂閱者限定或無觀看權限 (999999999)")
-        return f"{self.base}/{video_id}/a.m3u8", VideoInfo("標題 " + video_id, "頻道", "chan", datetime(2026, 12, 25, 12, tzinfo=timezone.utc))
+        return f"{self.base}/{video_id}/a.m3u8", VideoInfo(
+            "標題 " + video_id, "頻道", "chan",
+            datetime(2026, 12, 25, 12, tzinfo=timezone.utc),
+            vod_id=str(video_id), is_live_hls=False,
+        )
+
+    def stream(self, login):
+        info = VideoInfo(
+            "即時直播 " + login, login, login,
+            datetime(2026, 12, 25, 12, tzinfo=timezone.utc),
+            recording=True, is_live_hls=True,
+        )
+        return f"{self.base}/live_{login}/a.m3u8", info
 
     def live(self, login):
+        if self.live_error:
+            raise self.live_error
         channel = next((c for c in self.found if c.login == login), None)
         recording = next((v for v in (channel.videos if channel else []) if v.recording), None)
         if recording and recording.id != "restricted":
             return self.video(recording.id)
-        info = VideoInfo("即時直播 " + login, login, login, datetime(2026, 12, 25, 12, tzinfo=timezone.utc), recording=True)
+        url, info = self.stream(login)
         info.sub_only_vod = bool(recording and recording.id == "restricted")
-        return f"{self.base}/live_{login}/a.m3u8", info
+        return url, info
 
     def channels(self, logins):
         return self.found
@@ -52,8 +76,8 @@ class JobsTest(unittest.TestCase):
         self.manager = self.make_manager()
         self.addCleanup(lambda: self.manager.shutdown())
 
-    def make_manager(self):
-        manager = J.Manager(self.settings, FFMPEG, FakeTwitch(self.mock.base), FakeGame(), temp_root=self.temp)
+    def make_manager(self, **kwargs):
+        manager = J.Manager(self.settings, FFMPEG, FakeTwitch(self.mock.base), FakeGame(), temp_root=self.temp, **kwargs)
         return manager
 
     def publish(self, video, count=3, live=False, **options):
@@ -144,7 +168,8 @@ class JobsTest(unittest.TestCase):
         self.assertEqual(self.manager.status["novod"], "● 直播中 (即時串流，無 VOD)")
         self.assertEqual([j.video_id for j in self.manager.jobs], ["live:novod:999"])
         self.assertEqual(self.manager.jobs[0].source, "https://www.twitch.tv/novod")
-        self.assertTrue(any("無 VOD" in title and "無法回抓" in text for title, text, _ in self.manager.events))
+        self.assertTrue(any("無 VOD" in title and "無法回抓" in text and level == "info"
+                            for title, text, _job, level in self.manager.events))
         self.wait(self.manager.jobs[0], J.DONE)
         with open(self.settings._path, encoding="utf-8") as source:
             self.assertEqual(json.load(source)["handled"], ["live:novod:999"])
@@ -341,6 +366,302 @@ class JobsTest(unittest.TestCase):
         info = work.read_info()
         self.assertEqual(info.get("name"), "demo_title")
         self.assertEqual(info.get("folder"), "demo_chan")
+
+    def test_leftover_live_vod_resumes_without_duplicating_segments(self):
+        """Red 1a: 直播錄製 (有 VOD) 重開機時仍在播，應依片段索引對齊，不重複下載前段。"""
+        self.settings.by_channel = False
+        self.publish("777", count=6, live=False)
+        data = media()
+        work = files.WorkFolder.create(
+            self.temp, "直播不重複", "",
+            source="https://www.twitch.tv/chan", video_id="777", auto=True, live=True, stream_kind="vod",
+        )
+        for n in range(3):
+            with open(os.path.join(work.path, f"seg_{n:06d}.ts"), "wb") as f:
+                f.write(data[f"v{n}.ts"])
+        work.release()
+        before_0 = self.mock.count("/777/0.ts")
+        self.manager.load_leftovers()
+        self.assertEqual(len(self.manager.jobs), 1)
+        job = self.manager.jobs[0]
+        self.wait(job, J.DONE)
+        self.assertEqual(self.mock.count("/777/0.ts"), before_0, "已下載的第 0 片不該重新下載")
+        self.assertEqual([s.index for s in job.segments], [0, 1, 2, 3, 4, 5])
+        self.assertAlmostEqual(duration(job.output), 12, delta=0.4)
+
+    def test_leftover_ended_live_vod_completes_single_full_vod(self):
+        """Red 1b: 電腦關機期間實況主已關台，重開機後應改用 video_id 補齊並合併成單支完整 VOD。"""
+        self.settings.by_channel = False
+        self.publish("888", count=5, live=False)
+        data = media()
+        work = files.WorkFolder.create(
+            self.temp, "關台補完測試", "",
+            source="https://www.twitch.tv/offline_chan", video_id="888", auto=True, live=True, stream_kind="vod",
+        )
+        for n in range(2):
+            with open(os.path.join(work.path, f"seg_{n:06d}.ts"), "wb") as f:
+                f.write(data[f"v{n}.ts"])
+        work.release()
+        # live() 若被呼叫會失敗（模擬已關台），但應該直接用 video("888") 補齊
+        self.manager.twitch.live_error = TwitchError("offline_chan 目前沒有開台")
+        self.manager.load_leftovers()
+        job = self.manager.jobs[0]
+        self.wait(job, J.DONE)
+        self.assertIn("888", self.manager.twitch.video_calls)
+        self.assertEqual(self.outputs(), ["關台補完測試.mp4"])
+        self.assertAlmostEqual(duration(job.output), 10, delta=0.4)
+
+    def test_leftover_retries_after_boot_network_outage(self):
+        """Red 1c: 剛開機暫時斷網時，自動續傳應於背景退避重試，網路恢復後自動完成。"""
+        self.settings.by_channel = False
+        self.publish("999", count=4, live=False)
+        data = media()
+        work = files.WorkFolder.create(
+            self.temp, "開機斷網續傳", "",
+            source="https://www.twitch.tv/videos/999", video_id="999", auto=True, live=False, stream_kind="vod",
+        )
+        with open(os.path.join(work.path, "seg_000000.ts"), "wb") as f:
+            f.write(data["v0.ts"])
+        work.release()
+
+        self.manager.shutdown()
+        self.manager = self.make_manager(resume_retry_delays=(0.05, 0.05, 0.05))
+        attempts = {"n": 0}
+        orig_video = self.manager.twitch.video
+
+        def flaky_video(vid):
+            attempts["n"] += 1
+            if attempts["n"] <= 2:
+                raise NetworkError("network unreachable")
+            return orig_video(vid)
+
+        self.manager.twitch.video = flaky_video
+        self.manager.load_leftovers()
+        job = self.manager.jobs[0]
+        self.wait(job, J.DONE, seconds=10)
+        self.assertEqual(attempts["n"], 3)
+        self.assertAlmostEqual(duration(job.output), 8, delta=0.4)
+
+    def test_live_hls_uses_fast_poll_interval(self):
+        """Red 2: 無 VOD 公開即時串流應使用短輪詢間隔 (<= 4s)，而非 30s。"""
+        from vodlib import playlist as pl
+        job = J.Job(source="https://www.twitch.tv/novod", auto=True, video_id="live:novod:1")
+        job.playlist = pl.Playlist("https://usher.ttvnw.net/api/channel/hls/novod.m3u8",
+                                   target_duration=2.0, is_live_hls=True)
+        self.assertLessEqual(J.Manager._live_poll_interval(job), 4.0)
+        self.assertGreaterEqual(J.Manager._live_poll_interval(job), 1.5)
+
+        vod_job = J.Job(source="https://www.twitch.tv/chan", auto=True, video_id="123")
+        vod_job.playlist = pl.Playlist("https://usher.ttvnw.net/vod/123.m3u8",
+                                       target_duration=10.0, is_live_hls=False)
+        self.assertEqual(J.Manager._live_poll_interval(vod_job), 30)
+
+    def test_live_expired_does_not_mark_handled(self):
+        """Red 3: 直播途中遇到 403 過期且無法換發網址時，不得誤判完成或標記 handled。"""
+        from vodlib import playlist as pl
+        from vodlib.engine import Downloader
+        from unittest import mock as _mock
+        job = J.Job(source="https://www.twitch.tv/stilllive", auto=True, video_id="555")
+        job.name = "live_exp"
+        job.live = True
+        job.playlist = pl.Playlist(self.mock.base + "/live/a.m3u8", [
+            pl.Segment(index=0, start=0, duration=2, url=self.mock.base + "/live/0.ts",
+                       mark="", candidates=[("plain", self.mock.base + "/live/0.ts")],
+                       state="done", file="seg_000000.ts", size=500),
+            pl.Segment(index=1, start=2, duration=2, url=self.mock.base + "/live/1.ts",
+                       mark="", candidates=[("plain", self.mock.base + "/live/1.ts")],
+                       state="unknown"),
+        ], ended=False, is_live_hls=True)
+        with _mock.patch.object(Downloader, "run", return_value="expired"), \
+             _mock.patch.object(self.manager, "_refresh_live_url", return_value=None):
+            with Client(timeout=2) as client:
+                proceed = self.manager._download_with(client, job)
+        self.assertFalse(proceed)
+        self.assertEqual(job.state, J.PAUSED)
+        self.assertNotIn("555", self.settings.handled)
+        if job.work:
+            job.work.release()
+
+    def test_leftover_corrupt_nul_segment_is_redownloaded(self):
+        """Red 6: 斷電後全 0x00 損壞的分片應在載入時被刪除並重新下載，避免毀損成品。"""
+        self.settings.by_channel = False
+        self.publish("666", count=4, live=False)
+        data = media()
+        work = files.WorkFolder.create(
+            self.temp, "損壞分片重抓", "",
+            source="https://www.twitch.tv/videos/666", video_id="666", auto=True, live=False, stream_kind="vod",
+        )
+        for n in range(2):
+            with open(os.path.join(work.path, f"seg_{n:06d}.ts"), "wb") as f:
+                f.write(data[f"v{n}.ts"])
+        # 寫入一個全 0x00 的假分片 seg_000002.ts
+        with open(os.path.join(work.path, "seg_000002.ts"), "wb") as f:
+            f.write(b"\x00" * 4096)
+        work.release()
+
+        before_2 = self.mock.count("/666/2.ts")
+        self.manager.load_leftovers()
+        job = self.manager.jobs[0]
+        self.wait(job, J.DONE)
+        self.assertGreater(self.mock.count("/666/2.ts"), before_2, "損壞的第 2 片必須重新下載")
+        self.assertAlmostEqual(duration(job.output), 8, delta=0.4)
+
+    def test_settings_notify_mode_persistence_and_validation(self):
+        path = os.path.join(self.root, "notify_settings.json")
+        s = J.Settings.load(path)
+        self.assertEqual(s.notify_mode, "errors")
+
+        for mode in ("all", "off", "errors"):
+            s.notify_mode = mode
+            s.save()
+            self.assertEqual(J.Settings.load(path).notify_mode, mode)
+
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump({"notify_mode": "invalid_value"}, f)
+        self.assertEqual(J.Settings.load(path).notify_mode, "errors")
+
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump({}, f)
+        self.assertEqual(J.Settings.load(path).notify_mode, "errors")
+
+    def test_settings_rlock_thread_safety(self):
+        path = os.path.join(self.root, "rlock_settings.json")
+        s = J.Settings.load(path)
+        self.assertIsInstance(s._lock, type(threading.RLock()))
+
+        s.update_streamers(lambda items: items.append(J.Streamer("alpha", "Alpha")))
+        snap = s.snapshot_streamers()
+        self.assertEqual([x.login for x in snap], ["alpha"])
+        snap.append(J.Streamer("mutated_copy"))
+        self.assertEqual([x.login for x in s.snapshot_streamers()], ["alpha"])
+
+        errors = []
+
+        def worker(idx):
+            try:
+                for i in range(15):
+                    s.update_streamers(lambda items, n=f"u{idx}_{i}": items.append(J.Streamer(n, n)))
+                    _ = s.snapshot_streamers()
+                    s.channel_folder(f"c{idx}_{i}", f"Chan {idx}_{i}")
+                    s.mark_handled(f"live:u{idx}:{i}")
+                    s.clear_live_handled(f"u{idx}")
+            except Exception as exc:
+                errors.append(exc)
+
+        threads = [threading.Thread(target=worker, args=(i,)) for i in range(4)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join(15)
+        self.assertEqual(errors, [])
+
+    def test_manager_notify_level_tagging(self):
+        self.manager.events.clear()
+        dummy = J.Job(name="dummy")
+        self.manager.notify("公開通知", "內容", job=dummy, level="info")
+        self.manager.notify("公開錯誤", "細節", job=dummy, level="error")
+        self.assertEqual(self.manager.events, [
+            ("公開通知", "內容", dummy, "info"),
+            ("公開錯誤", "細節", dummy, "error"),
+        ])
+
+        self.manager.events.clear()
+        bad = self.manager.add("twitch.tv/videos/404")
+        self.wait(bad, J.ERROR)
+        self.assertTrue(any(title == "任務失敗" and level == "error" for title, _text, _j, level in self.manager.events))
+
+        self.manager.events.clear()
+        self.publish("1")
+        ok = self.manager.add("twitch.tv/videos/1", auto=True, video_id="1")
+        self.wait(ok, J.DONE)
+        self.assertTrue(any(title == "錄製完成" and level == "info" for title, _text, _j, level in self.manager.events))
+
+    def test_low_disk_warning_during_download(self):
+        from vodlib import playlist as pl
+        from vodlib.engine import Downloader, Stats
+
+        Usage = namedtuple("usage", ["total", "used", "free"])
+        job = J.Job(source="https://www.twitch.tv/livechan", auto=True, video_id="321")
+        job.name = "low_disk_live"
+        job.live = True
+        job.playlist = pl.Playlist(self.mock.base + "/live/a.m3u8", [
+            pl.Segment(index=0, start=0, duration=2, url=self.mock.base + "/live/0.ts",
+                       mark="", candidates=[("plain", self.mock.base + "/live/0.ts")],
+                       state="done", file="seg_000000.ts", size=500),
+        ], ended=False, is_live_hls=True)
+
+        self.manager.DISK_CHECK_INTERVAL = 0.0
+        self.manager.events.clear()
+
+        def fake_run(_self, _should_abort, on_progress):
+            on_progress(Stats(done=1, total=1))
+            on_progress(Stats(done=1, total=1))
+            return "completed"
+
+        low_free = int(4.5 * 1024 ** 3)
+        with _mock.patch.object(shutil, "disk_usage", return_value=Usage(100 * 1024 ** 3, 95 * 1024 ** 3, low_free)), \
+             _mock.patch.object(Downloader, "run", fake_run):
+            with Client(timeout=2) as client:
+                proceed = self.manager._download_with(client, job)
+        self.assertTrue(proceed)
+        disk_events = [e for e in self.manager.events if e[0] == "磁碟空間不足警告"]
+        self.assertEqual(len(disk_events), 1, "同一任務低磁碟空間只警告一次")
+        title, text, ev_job, level = disk_events[0]
+        self.assertIs(ev_job, job)
+        self.assertEqual(level, "error")
+        self.assertIn("4.5 GB", text)
+        if job.work:
+            job.work.release()
+
+    def test_done_job_segment_compaction_and_auto_done_trimming(self):
+        from vodlib import playlist as pl
+
+        self.settings.by_channel = False
+        self.publish("1", count=3)
+        job = self.manager.add("twitch.tv/videos/1", auto=True, video_id="1")
+        self.wait(job, J.DONE)
+        self.assertIsNotNone(job.report)
+        self.assertIn("共 3 片", job.message)
+        for seg in job.segments:
+            self.assertEqual(seg.url, "")
+            self.assertEqual(seg.init_url, "")
+            self.assertEqual(seg.candidates, [(seg.kind, "")])
+            self.assertEqual(seg.choice, 0)
+
+        # 確認 muted (choice > 0) 壓縮後仍保留 kind 且不發生 IndexError
+        muted_job = J.Job(name="muted_compact")
+        muted_seg = pl.Segment(
+            index=0, start=0, duration=2.0, url="https://example.com/0.ts?token=abc",
+            mark="muted",
+            candidates=[("plain", "https://example.com/0.ts"), ("unmuted", "https://example.com/0-u.ts"),
+                        ("muted", "https://example.com/0-m.ts")],
+            init_url="https://example.com/init.mp4",
+            choice=2, state="done", size=100, file="seg_000000.ts",
+        )
+        muted_job.playlist = pl.Playlist("https://example.com/a.m3u8", [muted_seg], ended=True)
+        J.Manager._compact_done_job(muted_job)
+        self.assertEqual(muted_seg.kind, "muted")
+        self.assertEqual(muted_seg.candidates, [("muted", "")])
+        self.assertEqual(muted_seg.choice, 0)
+        self.assertEqual(muted_seg.url, "")
+        self.assertEqual(muted_seg.init_url, "")
+
+        # 自動完成任務數量上限裁剪 (保留最新 N 筆與手動/進行中任務)
+        self.manager.MAX_DONE_AUTO_JOBS = 3
+        self.manager.jobs.clear()
+        manual_done = J.Job(name="manual_done", auto=False)
+        manual_done.state = J.DONE
+        auto_running = J.Job(name="auto_running", auto=True)
+        auto_running.state = J.RUNNING
+        auto_dones = []
+        for idx in range(5):
+            aj = J.Job(name=f"auto_{idx}", auto=True)
+            aj.state = J.DONE
+            auto_dones.append(aj)
+        self.manager.jobs = [manual_done, auto_dones[0], auto_dones[1], auto_running, auto_dones[2], auto_dones[3], auto_dones[4]]
+        self.manager._trim_done_auto_jobs()
+        self.assertEqual([j.name for j in self.manager.jobs],
+                         ["manual_done", "auto_running", "auto_2", "auto_3", "auto_4"])
 
 
 if __name__ == "__main__":
