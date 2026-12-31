@@ -1,94 +1,55 @@
 ﻿$ErrorActionPreference = "Stop"
 $ProgressPreference = "SilentlyContinue"
 
-# LiveKeeper Windows x64 Portable Build Script
+# LiveKeeper Windows x64 Portable Build Script (Tauri)
 Set-Location $PSScriptRoot
 
-$defaultPython = "C:\Users\yuzon7\AppData\Local\Python\pythoncore-3.15-64\python.exe"
-if ($env:PYTHON_EXE) {
-    if (Test-Path $env:PYTHON_EXE) {
-        $pythonExe = $env:PYTHON_EXE
-    } else {
-        $resolvedPy = Get-Command $env:PYTHON_EXE -ErrorAction SilentlyContinue
-        if (-not $resolvedPy) {
-            throw "PYTHON_EXE '$($env:PYTHON_EXE)' was not found."
-        }
-        $pythonExe = $resolvedPy.Source
-    }
-} elseif (Test-Path $defaultPython) {
-    $pythonExe = $defaultPython
-} else {
-    $pythonExe = "py"
-}
-
-$initContent = Get-Content "vodlib\__init__.py" -Raw -Encoding UTF8
-if ($initContent -match '__version__\s*=\s*"([^"]+)"') {
-    $version = $matches[1]
-} else {
-    throw "Could not determine __version__ from vodlib\__init__.py"
-}
-
-Write-Host "==> Version: v$version" -ForegroundColor Cyan
-Write-Host "==> Python:  $pythonExe" -ForegroundColor Cyan
-
-Write-Host "==> Checking PyInstaller..." -ForegroundColor Cyan
-$prevEAP = $ErrorActionPreference
-$ErrorActionPreference = "Continue"
-& $pythonExe -m PyInstaller --version
-$pyiExit = $LASTEXITCODE
-$ErrorActionPreference = $prevEAP
-if ($pyiExit -ne 0) {
-    Write-Host "PyInstaller not found. Installing..." -ForegroundColor Yellow
+function Invoke-Native([scriptblock]$Command, [string]$Name) {
+    # 原生程式會把一般訊息寫到 stderr，只能以結束代碼判斷成敗
     $ErrorActionPreference = "Continue"
-    & $pythonExe -m pip install pyinstaller
-    $pipExit = $LASTEXITCODE
-    $ErrorActionPreference = $prevEAP
-    if ($pipExit -ne 0) { exit $pipExit }
+    & $Command
+    if ($LASTEXITCODE -ne 0) { throw "$Name failed (exit code $LASTEXITCODE)." }
 }
 
-$argsList = @(
-    "-m", "PyInstaller",
-    "--noconfirm",
-    "--clean",
-    "--onedir",
-    "--windowed",
-    "--name", "LiveKeeper",
-    "--icon", "ico\TwitchVodRecorder.ico",
-    "--add-data", "ico\TwitchVodRecorder.ico;ico",
-    "--version-file", "version_info.txt",
-    "main.py"
-)
-
-Write-Host "==> Building LiveKeeper.exe..." -ForegroundColor Cyan
-$ErrorActionPreference = "Continue"
-& $pythonExe @argsList
-$buildExit = $LASTEXITCODE
-$ErrorActionPreference = $prevEAP
-if ($buildExit -ne 0) { exit $buildExit }
-
-$ffmpeg = Get-Command ffmpeg -ErrorAction SilentlyContinue
-if (-not $ffmpeg -or -not (Test-Path $ffmpeg.Source)) {
-    throw "ffmpeg.exe not found in PATH. Install FFmpeg or add it to PATH before building."
+$version = (Get-Content "src-tauri\tauri.conf.json" -Raw -Encoding UTF8 | ConvertFrom-Json).version
+$packageVersion = (Get-Content "package.json" -Raw -Encoding UTF8 | ConvertFrom-Json).version
+$cargoVersion = [regex]::Match((Get-Content "src-tauri\Cargo.toml" -Raw -Encoding UTF8), '(?m)^version = "([^"]+)"').Groups[1].Value
+if ($version -ne $packageVersion -or $version -ne $cargoVersion) {
+    throw "Version mismatch: tauri.conf.json=$version package.json=$packageVersion Cargo.toml=$cargoVersion"
 }
-$bundledFfmpeg = "dist\LiveKeeper\ffmpeg.exe"
-Write-Host "==> Bundling ffmpeg.exe from $($ffmpeg.Source)..." -ForegroundColor Cyan
-Copy-Item $ffmpeg.Source $bundledFfmpeg -Force
+Write-Host "==> Version: v$version" -ForegroundColor Cyan
 
-$ErrorActionPreference = "Continue"
-$ffmpegVersionLine = (& $bundledFfmpeg -version | Select-Object -First 1)
-$ffmpegExit = $LASTEXITCODE
-$ErrorActionPreference = $prevEAP
-if ($ffmpegExit -ne 0 -or -not $ffmpegVersionLine) {
-    throw "Failed to inspect bundled ffmpeg.exe version (exit code $ffmpegExit)."
+# 每個版本使用獨立資料夾，不影響其他版本的成品
+$packageDir = "dist\LiveKeeper-v$version\LiveKeeper"
+function Assert-NotRunning {
+    # 使用者可能正用這份成品錄影，不可覆寫
+    $target = Join-Path $PSScriptRoot "$packageDir\LiveKeeper.exe"
+    if (Get-Process LiveKeeper -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $target }) {
+        throw "$target is running. Close it before packaging."
+    }
 }
-$ffmpegSha256 = (Get-FileHash $bundledFfmpeg -Algorithm SHA256).Hash
-Write-Host "==> FFmpeg version: $ffmpegVersionLine" -ForegroundColor Cyan
-Write-Host "==> FFmpeg SHA-256: $ffmpegSha256" -ForegroundColor Cyan
+Assert-NotRunning
 
-if (!(Test-Path "FFMPEG_LICENSE.txt")) {
+$ffmpeg = Get-Command ffmpeg.exe -ErrorAction SilentlyContinue
+if (-not $ffmpeg) { throw "ffmpeg.exe not found in PATH. Install FFmpeg or add it to PATH before building." }
+if (-not (Test-Path "FFMPEG_LICENSE.txt")) {
     throw "FFMPEG_LICENSE.txt not found. Bundling FFmpeg requires shipping its license text."
 }
-Copy-Item "FFMPEG_LICENSE.txt" "dist\LiveKeeper\FFMPEG_LICENSE.txt" -Force
+
+if (-not (Test-Path "node_modules")) { Invoke-Native { npm.cmd ci } "npm ci" }
+Write-Host "==> Building LiveKeeper.exe..." -ForegroundColor Cyan
+Invoke-Native { npm.cmd run tauri -- build --no-bundle } "tauri build"
+
+Assert-NotRunning
+New-Item -ItemType Directory -Force $packageDir | Out-Null
+Copy-Item "src-tauri\target\release\LiveKeeper.exe" $packageDir -Force
+Copy-Item "FFMPEG_LICENSE.txt" $packageDir -Force
+$bundledFfmpeg = "$packageDir\ffmpeg.exe"
+Write-Host "==> Bundling ffmpeg.exe from $($ffmpeg.Source)..." -ForegroundColor Cyan
+Copy-Item $ffmpeg.Source $bundledFfmpeg -Force
+$ffmpegVersion = Invoke-Native { & $bundledFfmpeg -version } "ffmpeg -version" | Select-Object -First 1
+Write-Host "==> FFmpeg version: $ffmpegVersion" -ForegroundColor Cyan
+Write-Host "==> FFmpeg SHA-256: $((Get-FileHash $bundledFfmpeg -Algorithm SHA256).Hash)" -ForegroundColor Cyan
 
 $readme = @"
 LiveKeeper v$version (Windows x64 Portable)
@@ -99,9 +60,12 @@ LiveKeeper v$version (Windows x64 Portable)
 3. 設定檔 settings.json 與滾動式日誌會儲存在 %APPDATA%\LiveKeeper\，更新覆蓋程式資料夾不會遺失設定；
    首次啟動若程式資料夾旁已有舊版 settings.json，會自動複製遷移過去。
 4. 預設影片儲存位置：%USERPROFILE%\Videos\TwitchVOD，可在主畫面下方修改。
-5. 遇到問題可點選程式右下方的「回報問題」，會自動前往官網並帶入版本號。
+5. 遇到問題可點選主畫面下方的「回報問題」，會自動前往官網並帶入版本號。
 6. 若曾勾選「開機時在背景啟動」，升級後請取消勾選再重新勾選一次，
    系統將改以一般權限的 Windows 啟動登錄機碼自動在背景啟動。
+
+Windows 10 若無法開啟視窗，請先安裝 Microsoft Edge WebView2 Runtime（Windows 11 已內建）：
+https://developer.microsoft.com/microsoft-edge/webview2/
 
 關於 Microsoft Defender SmartScreen 提示：
 - 本軟體為免費開源工具，尚未購買昂貴的程式碼簽章憑證，因此首次啟動時
@@ -115,17 +79,22 @@ LiveKeeper v$version (Windows x64 Portable)
   https://ffmpeg.org/legal.html
 - 本工具僅供個人合法備份與觀看使用。
 "@
-Set-Content -Path "dist\LiveKeeper\README.txt" -Value $readme -Encoding UTF8
+Set-Content -Path "$packageDir\README.txt" -Value $readme -Encoding UTF8
 
 New-Item -ItemType Directory -Force "release" | Out-Null
 $zipPath = "release\LiveKeeper-v$version-win64.zip"
-if (Test-Path $zipPath) { Remove-Item $zipPath -Force }
-Compress-Archive -Path "dist\LiveKeeper" -DestinationPath $zipPath -CompressionLevel Optimal
+# 剛複製或執行過的 exe 可能正被防毒軟體掃描而暫時鎖住，稍等後重試
+for ($attempt = 1; ; $attempt++) {
+    try {
+        Compress-Archive -Path $packageDir -DestinationPath $zipPath -CompressionLevel Optimal -Force -ErrorAction Stop
+        break
+    } catch {
+        if ($attempt -ge 10) { throw }
+        Start-Sleep -Seconds 3
+    }
+}
 
-$zipItem = Get-Item $zipPath
-$sizeMB = "{0:N1}" -f ($zipItem.Length / 1MB)
-$sha256 = (Get-FileHash $zipPath -Algorithm SHA256).Hash
-
-Write-Host "==> Build complete: dist\LiveKeeper\LiveKeeper.exe" -ForegroundColor Green
+$sizeMB = "{0:N1}" -f ((Get-Item $zipPath).Length / 1MB)
+Write-Host "==> Build complete: $packageDir\LiveKeeper.exe" -ForegroundColor Green
 Write-Host "==> Release ZIP:    $zipPath ($sizeMB MB)" -ForegroundColor Green
-Write-Host "==> SHA-256:        $sha256" -ForegroundColor Green
+Write-Host "==> SHA-256:        $((Get-FileHash $zipPath -Algorithm SHA256).Hash)" -ForegroundColor Green

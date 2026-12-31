@@ -17,10 +17,11 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Setup Python
-        uses: actions/setup-python@v5
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
         with:
-          python-version: "3.12"
+          node-version: 22
+          cache: npm
 
       - name: Install FFmpeg
         shell: pwsh
@@ -34,9 +35,13 @@ jobs:
         shell: pwsh
         run: ffmpeg -version | Select-Object -First 1
 
-      - name: Compile check
-        shell: pwsh
-        run: python -m compileall -q main.py vodlib tests
+      - name: Install frontend dependencies
+        run: npm ci
 
-      - name: Run unit tests
-        run: python -m unittest discover -s tests -v
+      # Rust 編譯時會嵌入 dist-web，因此必須先建置前端
+      - name: Type check and build frontend
+        run: npm run build
+
+      - name: Run Rust tests
+        working-directory: src-tauri
+        run: cargo test --locked

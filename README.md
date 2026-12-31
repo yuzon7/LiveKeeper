@@ -31,19 +31,28 @@
 
 - Windows 10 / 11（64-bit）
 - 已內附 `ffmpeg.exe`，無須額外安裝其他依賴。
+- 2.0 起的介面使用 Microsoft Edge WebView2：Windows 11 已內建；Windows 10 若無法開啟視窗，請先安裝 [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/)。
 
 ## 從原始碼執行 / 打包
 
 ```powershell
-# 直接執行（需 Python 3.10+ 與 ffmpeg）
-py main.py
+# 安裝前端相依套件
+npm ci
 
-# 執行單元測試
-py -m unittest discover -s tests -v
+# 直接執行（開發模式）
+npm run tauri dev
 
-# 打包成 Windows x64 EXE
+# 型別檢查並建置前端
+npm run build
+
+# 執行 Rust 測試（需先建置前端）
+cargo test --manifest-path src-tauri/Cargo.toml
+
+# 打包成 Windows x64 免安裝版
 powershell -ExecutionPolicy Bypass -File build_exe.ps1
 ```
+
+需要 Node.js 22+、[Rust](https://rustup.rs/)（MSVC 工具鏈）、Visual Studio C++ 建置工具，以及 PATH 中的 `ffmpeg`。
 
 ## 問題回報與建議
 
